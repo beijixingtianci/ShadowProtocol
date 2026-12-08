@@ -21,6 +21,10 @@ const BODY_TRAIL: float = 18.0          # 플레이어 뒤로 끌리는 거리
 const ASSASSIN_RANGE: float = 56.0      # 암살 유효 거리
 const ASSASSIN_ARC_DEG: float = 62.0    # 암살 판정 각도 (적 뒤쪽 부채꼴)
 
+## 칼 던지기 — 우클릭을 누르는 동안 조준, 좌클릭으로 던진다 (Knife.gd)
+const KnifeScript := preload("res://scripts/Knife.gd")
+const AIM_SPEED_MULT: float = 0.5       # 조준 중 이동 배율
+
 # 캐릭터 색상
 const SKIN := Color(0.92, 0.80, 0.68)      # 피부
 const CLOTH := Color(0.22, 0.62, 0.60)     # 옷
@@ -30,6 +34,11 @@ const ACCENT := Color(0.95, 0.78, 0.30)    # 강조색 (단검 등)
 var facing: float = 0.0        # 현재 바라보는 각도 (라디안)
 var is_hiding: bool = false    # 은신 중인가 (Ctrl)
 var is_sprinting: bool = false # 달리는 중인가 (Shift)
+var is_aiming: bool = false    # 칼 조준 중인가 (우클릭)
+
+## 조준선: 끝점(월드)과 끝에 무엇이 있는가 — "enemy" / "wall" / "none"
+var _aim_end: Vector2 = Vector2.ZERO
+var _aim_kind: String = "none"
 
 ## 현재 이동 소음 반경 (HUD/디버그 링 표시용)
 var noise_radius: float = 0.0
@@ -87,8 +96,10 @@ func _physics_process(delta: float) -> void:
 		carrying_body = null
 
 	is_hiding = wants_sneak
-	# 운반 중에는 달릴 수 없다
-	is_sprinting = wants_sprint and not is_hiding and carrying_body == null
+	# 운반 중에는 조준할 수 없다
+	is_aiming = Input.is_action_pressed("aim") and carrying_body == null
+	# 운반 중·조준 중에는 달릴 수 없다
+	is_sprinting = wants_sprint and not is_hiding and carrying_body == null and not is_aiming
 
 	# ── 실제 이동 속도 ──
 	var speed: float = WALK_SPEED
@@ -98,6 +109,8 @@ func _physics_process(delta: float) -> void:
 		speed = SPRINT_SPEED                 # 달리기: 235 px/s
 	if carrying_body != null:
 		speed *= CARRY_SPEED_MULT            # 운반 중이면 ×0.6
+	if is_aiming:
+		speed *= AIM_SPEED_MULT              # 조준 중이면 ×0.5
 	velocity = dir * speed
 	move_and_slide()
 
@@ -149,6 +162,8 @@ func _physics_process(delta: float) -> void:
 
 	# 상호작용 대상 갱신 (F 프롬프트용)
 	_update_focus()
+	if is_aiming:
+		_update_aim()
 	_prompt_t += delta
 
 	# 다시 그리기 (_draw)
@@ -166,6 +181,12 @@ func _update_focus() -> void:
 	if carrying_body != null:
 		return
 	# 근처 시체가 최우선
+	var knife: Node2D = _find_nearby_knife()
+	if knife != null:
+		_focus = knife
+		_focus_pos = knife.global_position
+		_focus_kind = "knife"
+		return
 	var nearby: Node2D = _find_nearby_body()
 	if nearby != null:
 		_focus = nearby
@@ -224,6 +245,10 @@ func _draw() -> void:
 	if is_hiding:
 		draw_arc(Vector2.ZERO, 17.0, 0.0, TAU, 28, Color(0.35, 0.85, 0.85, 0.5), 1.6, true)
 
+	# 칼 조준선
+	if is_aiming:
+		_draw_aim()
+
 	# 시체를 끄는 줄
 	if carrying_body != null and is_instance_valid(carrying_body):
 		draw_line(Vector2.ZERO, to_local(carrying_body.global_position),
@@ -233,7 +258,12 @@ func _draw() -> void:
 	if carrying_body != null:
 		_draw_prompt(Vector2.ZERO, Settings.tr_ko("내려놓기"), false)
 	elif _focus != null:
-		_draw_prompt(to_local(_focus_pos), Settings.tr_ko("운반") if _focus_kind == "body" else "")
+		var label: String = ""
+		if _focus_kind == "body":
+			label = Settings.tr_ko("운반")
+		elif _focus_kind == "knife":
+			label = Settings.tr_ko("칼 회수")
+		_draw_prompt(to_local(_focus_pos), label)
 
 
 ## 대상 위에 F 키 배지를 그린다. label 이 있으면 배지 오른쪽에 동작 이름을 쓴다.
@@ -280,6 +310,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		_do_interact()
 	elif event.is_action_pressed("assassinate"): # E
 		_do_assassinate()
+	elif event.is_action_pressed("throw") and is_aiming:   # 우클릭 조준 중 좌클릭
+		_throw_knife()
 
 
 # ──────────────────────────────────────────────
@@ -293,7 +325,13 @@ func _do_interact() -> void:
 		_drop_body()
 		return
 
-	# 2) 근처 시체 → 들기
+	# 2) 근처에 떨어진 칼 → 회수 (시체 옆에 떨어지므로 시체보다 먼저)
+	var knife: Node = _find_nearby_knife()
+	if knife != null:
+		knife.interact()
+		return
+
+	# 3) 근처 시체 → 들기
 	var nearby: Node2D = _find_nearby_body()
 	if nearby != null:
 		_pick_up_body(nearby)
@@ -402,6 +440,95 @@ func _do_assassinate() -> void:
 	if GameState.use_kill_charge():
 		best.die()
 		SoundSystem.emit_noise(global_position, NOISE_ASSASSINATE)
+		# 찌른 칼은 시체 옆에 떨어진다 — 다시 쓰려면 F 로 회수
+		_drop_knife_item(best.global_position + (global_position - best.global_position).normalized() * 16.0)
+
+
+# ──────────────────────────────────────────────
+# 칼 던지기 — 우클릭 조준, 좌클릭 투척
+# ──────────────────────────────────────────────
+
+## 조준선 끝 계산 — 사거리 안에서 처음 닿는 경비나 벽
+func _update_aim() -> void:
+	var dir := Vector2.from_angle(facing)
+	var far: Vector2 = global_position + dir * KnifeScript.MAX_RANGE
+	var q := PhysicsRayQueryParameters2D.create(global_position, far, 1 | 4)
+	q.exclude = [get_rid()]
+	var hit: Dictionary = get_world_2d().direct_space_state.intersect_ray(q)
+	if hit.is_empty():
+		_aim_end = far
+		_aim_kind = "none"
+		return
+	_aim_end = hit["position"]
+	var col = hit.get("collider")
+	_aim_kind = "enemy" if col != null and col.is_in_group("enemies") and col.get("alive") == true else "wall"
+
+
+func _throw_knife() -> void:
+	if not GameState.use_knife():
+		return
+	var k := Node2D.new()
+	k.set_script(KnifeScript)
+	k.set("direction", Vector2.from_angle(facing))
+	k.set("thrower_rid", get_rid())
+	k.position = global_position + Vector2.from_angle(facing) * 12.0
+	get_parent().add_child(k)
+	_blade = 1.0
+
+
+func _drop_knife_item(pos: Vector2) -> void:
+	var item := Entities.make_item("knife", "")
+	item.position = pos
+	get_parent().add_child(item)
+
+
+## 상호작용 거리 안의 떨어진 칼
+func _find_nearby_knife() -> Node2D:
+	var best: Node2D = null
+	var best_dist: float = BODY_PICK_RANGE
+	for it in get_tree().get_nodes_in_group("items"):
+		if not is_instance_valid(it) or it.get("item_kind") != "knife" or it.get("collected") == true:
+			continue
+		var d: float = global_position.distance_to(it.global_position)
+		if d < best_dist:
+			best_dist = d
+			best = it
+	return best
+
+
+## 조준선 — 경비에 닿으면 빨강(소리 없음), 벽이면 노랑 + 소리가 퍼질 범위, 허공이면 회색.
+## 칼이 없으면 흐리게.
+func _draw_aim() -> void:
+	var end: Vector2 = to_local(_aim_end)
+	var has_knife: bool = GameState.kill_charges > 0
+	var col := Color(0.7, 0.72, 0.78)
+	if _aim_kind == "enemy":
+		col = Color(1.0, 0.35, 0.35)
+	elif _aim_kind == "wall":
+		col = Color(1.0, 0.82, 0.35)
+	if not has_knife:
+		col = Color(0.5, 0.5, 0.55)
+	col.a = 0.85 if has_knife else 0.35
+	# 점선
+	var length: float = end.length()
+	var dir: Vector2 = end / maxf(length, 0.001)
+	var d: float = 14.0
+	while d < length:
+		draw_line(dir * d, dir * minf(d + 8.0, length), col, 1.6, true)
+		d += 14.0
+	if _aim_kind == "enemy":
+		draw_arc(end, 12.0, 0.0, TAU, 24, col, 2.0, true)
+	elif _aim_kind == "wall":
+		draw_circle(end, 3.0, col)
+		if has_knife:
+			draw_arc(end, KnifeScript.NOISE_WALL, 0.0, TAU, 64, Color(col.r, col.g, col.b, 0.18), 1.2, true)
+	else:
+		draw_line(end + Vector2(-4, -4), end + Vector2(4, 4), col, 1.6)
+		draw_line(end + Vector2(-4, 4), end + Vector2(4, -4), col, 1.6)
+	if not has_knife:
+		var font := ThemeDB.fallback_font
+		if font != null:
+			draw_string(font, end + Vector2(8, -8), Settings.tr_ko("칼 없음"), HORIZONTAL_ALIGNMENT_LEFT, -1, 11, col)
 
 
 # ──────────────────────────────────────────────

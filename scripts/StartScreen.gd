@@ -29,9 +29,8 @@ const CURVE_ORDER := ["escalating", "v_shape", "inverted_v", "double_peak",
 
 const DIFF_NAMES := ["EASY", "NORMAL", "HARD", "BRUTAL"]
 
-## 곡선 편집기: 점을 잡는 반경(px), 이웃 점과의 최소 x 간격
-const POINT_PICK: float = 10.0
-const MIN_GAP: float = 0.02
+## 곡선 편집기 (생성 화면 · 자기 보고 공용)
+const CurveEditor := preload("res://scripts/CurveEditor.gd")
 
 const DEFAULT_PARAMS := {
 	"seed": 42,
@@ -54,10 +53,8 @@ var params: Dictionary = {}
 
 var _curve_btns: Dictionary = {}
 var _diff_btns: Array = []
-var _preview: Control = null
+var _preview: Control = null   ## CurveEditor
 var _custom_btn: Button = null
-var _drag_idx: int = -1
-var _hover_idx: int = -1
 ## 마지막으로 직접 만든 곡선 (프리셋을 눌렀다가 "사용자 정의" 로 되돌아올 때)
 var _last_custom: Array = []
 var _seed_box: SpinBox = null
@@ -154,14 +151,9 @@ func _build_ui() -> void:
 	_custom_btn.pressed.connect(_on_custom_pressed)
 	flow.add_child(_custom_btn)
 
-	_preview = Control.new()
+	_preview = CurveEditor.new()
 	_preview.custom_minimum_size = Vector2(0, 150)
-	_preview.mouse_filter = Control.MOUSE_FILTER_STOP
-	_preview.draw.connect(_draw_curve_preview)
-	_preview.gui_input.connect(_on_preview_input)
-	_preview.mouse_exited.connect(func():
-		_hover_idx = -1
-		_preview.queue_redraw())
+	_preview.edited.connect(_mark_custom)
 	curve_box.add_child(_preview)
 
 	var hint := _label("드래그: 점 이동 · 빈 곳 클릭: 점 추가 · 우클릭: 점 삭제", 11)
@@ -417,7 +409,8 @@ func _refresh_curve_buttons() -> void:
 	if _custom_btn != null:
 		_style_toggle(_custom_btn, str(params["curve"]) == "custom")
 	if _preview != null:
-		_preview.queue_redraw()
+		_preview.tag_text = Settings.tr_ko("사용자 정의 곡선") if str(params["curve"]) == "custom" else ""
+		_preview.set_points(params["curve_points"])
 
 
 func _on_diff_pressed(i: int) -> void:
@@ -430,120 +423,10 @@ func _refresh_diff_buttons() -> void:
 		_style_toggle(_diff_btns[i], i == int(params["difficulty"]))
 
 
-## 곡선 미리보기 — 파이썬 TensionCurve 와 같은 코사인 보간
-func _curve_value(pts: Array, t: float) -> float:
-	for i in range(pts.size() - 1):
-		var a: Array = pts[i]
-		var b: Array = pts[i + 1]
-		if t <= float(b[0]):
-			var span: float = maxf(float(b[0]) - float(a[0]), 1e-6)
-			var u: float = (t - float(a[0])) / span
-			var k: float = (1.0 - cos(u * PI)) * 0.5
-			return lerpf(float(a[1]), float(b[1]), k)
-	return float(pts[pts.size() - 1][1])
-
-
 # ═══════════════════════════════════════
-#  곡선 편집기 — 제어점을 끌어 목표 곡선을 직접 만든다
-#  params["curve_points"] = [[x, y], ...]  (x: 진행도 0→1, y: 긴장도 0→1)
+#  곡선 편집기 (CurveEditor.gd) — params["curve_points"] 를 그대로 고친다
 #  프리셋을 고르면 그 점들이 들어오고, 손대면 "custom" 이 된다.
 # ═══════════════════════════════════════
-
-## 편집 영역 (미리보기 컨트롤 안쪽 여백을 뺀 사각형)
-func _editor_rect() -> Rect2:
-	var pad := Vector2(12, 12)
-	return Rect2(pad, _preview.size - pad * 2.0)
-
-
-func _pt_to_px(p: Array) -> Vector2:
-	var r: Rect2 = _editor_rect()
-	return Vector2(r.position.x + float(p[0]) * r.size.x, r.end.y - float(p[1]) * r.size.y)
-
-
-func _px_to_pt(pos: Vector2) -> Vector2:
-	var r: Rect2 = _editor_rect()
-	return Vector2(clampf((pos.x - r.position.x) / r.size.x, 0.0, 1.0),
-		clampf((r.end.y - pos.y) / r.size.y, 0.0, 1.0))
-
-
-## pos 근처(POINT_PICK px 이내)의 제어점 번호, 없으면 -1
-func _pick_point(pos: Vector2) -> int:
-	var pts: Array = params["curve_points"]
-	var best: int = -1
-	var best_d: float = POINT_PICK
-	for i in range(pts.size()):
-		var d: float = pos.distance_to(_pt_to_px(pts[i]))
-		if d <= best_d:
-			best_d = d
-			best = i
-	return best
-
-
-func _on_preview_input(event: InputEvent) -> void:
-	var pts: Array = params["curve_points"]
-	if event is InputEventMouseButton and event.pressed:
-		if event.button_index == MOUSE_BUTTON_LEFT:
-			var idx: int = _pick_point(event.position)
-			if idx < 0:
-				idx = _insert_point(_px_to_pt(event.position))
-			_drag_idx = idx
-			if idx >= 0:
-				_move_point(idx, _px_to_pt(event.position))
-			_preview.accept_event()
-		elif event.button_index == MOUSE_BUTTON_RIGHT:
-			var ridx: int = _pick_point(event.position)
-			# 양 끝점은 지울 수 없다 (곡선은 x=0 에서 시작해 x=1 에서 끝나야 한다)
-			if ridx > 0 and ridx < pts.size() - 1:
-				pts.remove_at(ridx)
-				_mark_custom()
-			_preview.accept_event()
-	elif event is InputEventMouseButton and not event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
-		_drag_idx = -1
-		_preview.queue_redraw()
-	elif event is InputEventMouseMotion:
-		if _drag_idx >= 0:
-			_move_point(_drag_idx, _px_to_pt(event.position))
-		else:
-			var h: int = _pick_point(event.position)
-			if h != _hover_idx:
-				_hover_idx = h
-				_preview.queue_redraw()
-
-
-## 빈 곳에 점을 끼워 넣고 그 번호를 돌려준다 (이웃과 너무 가까우면 그 이웃을 잡는다)
-func _insert_point(p: Vector2) -> int:
-	var pts: Array = params["curve_points"]
-	var at: int = pts.size() - 1
-	for i in range(1, pts.size()):
-		if p.x < float(pts[i][0]):
-			at = i
-			break
-	if p.x - float(pts[at - 1][0]) < MIN_GAP:
-		return at - 1
-	if float(pts[at][0]) - p.x < MIN_GAP:
-		return at
-	pts.insert(at, [snappedf(p.x, 0.001), snappedf(p.y, 0.001)])
-	_mark_custom()
-	return at
-
-
-## 점 이동 — 끝점은 x 고정, 가운데 점은 이웃을 넘지 못한다
-func _move_point(idx: int, p: Vector2) -> void:
-	var pts: Array = params["curve_points"]
-	var x: float = p.x
-	if idx == 0:
-		x = 0.0
-	elif idx == pts.size() - 1:
-		x = 1.0
-	else:
-		x = clampf(x, float(pts[idx - 1][0]) + MIN_GAP, float(pts[idx + 1][0]) - MIN_GAP)
-	var nx: float = snappedf(x, 0.001)
-	var ny: float = snappedf(clampf(p.y, 0.0, 1.0), 0.001)
-	if nx == float(pts[idx][0]) and ny == float(pts[idx][1]):
-		return
-	pts[idx] = [nx, ny]
-	_mark_custom()
-
 
 ## 손을 댄 곡선은 custom — 프리셋 강조를 끄고 마지막 사용자 곡선으로 보관
 func _mark_custom() -> void:
@@ -558,56 +441,6 @@ func _points_arg() -> String:
 	for p in params["curve_points"]:
 		parts.append("%.3f:%.3f" % [float(p[0]), float(p[1])])
 	return ",".join(parts)
-
-
-func _draw_curve_preview() -> void:
-	var pts: Array = params["curve_points"]
-	if pts.size() < 2:
-		return
-	var r := Rect2(Vector2.ZERO, _preview.size)
-	var inner: Rect2 = _editor_rect()
-
-	_preview.draw_rect(r, Color(0.08, 0.09, 0.12), true)
-	for g in [0.25, 0.5, 0.75]:
-		var gy: float = inner.end.y - g * inner.size.y
-		_preview.draw_line(Vector2(inner.position.x, gy), Vector2(inner.end.x, gy),
-			Color(1, 1, 1, 0.08), 1.0)
-	_preview.draw_rect(inner, Color(1, 1, 1, 0.06), false, 1.0)
-
-	var line := PackedVector2Array()
-	var steps: int = 120
-	for i in range(steps + 1):
-		var t: float = float(i) / float(steps)
-		line.append(_pt_to_px([t, _curve_value(pts, t)]))
-	_preview.draw_polyline(line, TEAL, 2.5, true)
-
-	# 제어점 — 잡은 점·마우스 아래 점은 크게, 끝점(위아래로만 이동)은 네모
-	for i in range(pts.size()):
-		var c: Vector2 = _pt_to_px(pts[i])
-		var active: bool = i == _drag_idx or i == _hover_idx
-		var rad: float = 6.5 if active else 4.5
-		var col := Color(1.0, 0.85, 0.4) if active else Color(0.9, 0.97, 0.95)
-		if i == 0 or i == pts.size() - 1:
-			_preview.draw_rect(Rect2(c - Vector2(rad, rad), Vector2(rad, rad) * 2.0), col, true)
-		else:
-			_preview.draw_circle(c, rad, col)
-		if active:
-			var font0 := ThemeDB.fallback_font
-			if font0 != null:
-				_preview.draw_string(font0, c + Vector2(8, -8), "(%.2f, %.2f)" % [float(pts[i][0]), float(pts[i][1])],
-					HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color(1.0, 0.85, 0.4))
-
-	var font := ThemeDB.fallback_font
-	if font != null:
-		_preview.draw_string(font, Vector2(inner.position.x + 4, inner.position.y + 12),
-			Settings.tr_ko("긴장도"), HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(1, 1, 1, 0.35))
-		_preview.draw_string(font, Vector2(inner.end.x - 44, inner.end.y - 4),
-			Settings.tr_ko("진행 →"), HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(1, 1, 1, 0.35))
-		if str(params["curve"]) == "custom":
-			var tag: String = Settings.tr_ko("사용자 정의 곡선")
-			var tw: float = font.get_string_size(tag, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x
-			_preview.draw_string(font, Vector2(inner.end.x - tw - 4, inner.position.y + 12),
-				tag, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(1.0, 0.85, 0.4, 0.8))
 
 
 func _on_random_seed() -> void:

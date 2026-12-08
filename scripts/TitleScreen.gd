@@ -185,7 +185,7 @@ func _build_ui() -> void:
 	root.add_child(bot_line)
 
 	# 조작 안내
-	var footer := _make_label("WASD 이동 · F 상호작용 · E 암살 · Shift 달리기 · Ctrl 은신", 10)
+	var footer := _make_label("WASD 이동 · F 상호작용 · E 암살 · 우클릭 조준 · 좌클릭 칼 던지기 · Shift 달리기 · Ctrl 은신", 10)
 	footer.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	footer.modulate = Color(0.25, 0.35, 0.33)
 	root.add_child(footer)

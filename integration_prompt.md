@@ -23,45 +23,45 @@ from stealth_pcg.simulation.tension import TensionWeights
 from stealth_pcg.export.serializer import LevelSerializer
 
 def main():
-	parser = argparse.ArgumentParser()
-	parser.add_argument("--seed", type=int, default=42)
-	parser.add_argument("--curve", type=str, default="double_peak",
-						choices=list(TensionCurve.all_presets().keys()))
-	parser.add_argument("--gens", type=int, default=40)
-	parser.add_argument("--pop", type=int, default=30)
-	parser.add_argument("--difficulty", type=int, default=1, choices=[0,1,2,3])
-	parser.add_argument("--out", type=str, default="level_data.json")
-	args = parser.parse_args()
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument("--curve", type=str, default="double_peak",
+                        choices=list(TensionCurve.all_presets().keys()))
+    parser.add_argument("--gens", type=int, default=40)
+    parser.add_argument("--pop", type=int, default=30)
+    parser.add_argument("--difficulty", type=int, default=1, choices=[0,1,2,3])
+    parser.add_argument("--out", type=str, default="level_data.json")
+    args = parser.parse_args()
 
-	config = GenerationConfig(seed=args.seed)
-	gen = LevelGenerator(config)
-	graph = gen.generate()
+    config = GenerationConfig(seed=args.seed)
+    gen = LevelGenerator(config)
+    graph = gen.generate()
 
-	target = TensionCurve.all_presets()[args.curve]
-	tw = TensionWeights()
-	ev = FitnessEvaluator(target, tension_weights=tw)
-	baseline = ev.evaluate(graph)
+    target = TensionCurve.all_presets()[args.curve]
+    tw = TensionWeights()
+    ev = FitnessEvaluator(target, tension_weights=tw)
+    baseline = ev.evaluate(graph)
 
-	evo_config = EvolutionConfig(population_size=args.pop, num_generations=args.gens, seed=args.seed)
-	evo = Optimizer(graph, target, config=evo_config, tension_weights=tw)
-	result = evo.run()
-	best = result.best_individual.graph
+    evo_config = EvolutionConfig(population_size=args.pop, num_generations=args.gens, seed=args.seed)
+    evo = Optimizer(graph, target, config=evo_config, tension_weights=tw)
+    result = evo.run()
+    best = result.best_individual.graph
 
-	data = LevelSerializer.serialize(best,
-		gen_config=config, evo_config=evo_config, evo_result=result,
-		target_curve=target, tension_weights=tw, baseline_fitness=baseline)
-	
-	# Inject difficulty into meta (game reads this)
-	data["meta"]["difficulty"] = args.difficulty
+    data = LevelSerializer.serialize(best,
+        gen_config=config, evo_config=evo_config, evo_result=result,
+        target_curve=target, tension_weights=tw, baseline_fitness=baseline)
+    
+    # Inject difficulty into meta (game reads this)
+    data["meta"]["difficulty"] = args.difficulty
 
-	with open(args.out, "w", encoding="utf-8") as f:
-		json.dump(data, f, indent=2, ensure_ascii=False, default=str)
-	
-	fitness = result.best_fitness
-	print(f"Done: {best.node_count} nodes, fitness={fitness:.4f}, curve={args.curve}, saved to {args.out}")
+    with open(args.out, "w", encoding="utf-8") as f:
+        json.dump(data, f, indent=2, ensure_ascii=False, default=str)
+    
+    fitness = result.best_fitness
+    print(f"Done: {best.node_count} nodes, fitness={fitness:.4f}, curve={args.curve}, saved to {args.out}")
 
 if __name__ == "__main__":
-	main()
+    main()
 ```
 
 ### 1.2 LevelLoader.gd — format detection
@@ -70,11 +70,11 @@ At the top of `_construct()`, detect schema version and branch:
 
 ```gdscript
 func _construct(data: Dictionary) -> void:
-	var version = data.get("version", 0)
-	if version >= 1:
-		_construct_v1(data)
-	else:
-		_construct_legacy(data)  # ← move current _construct body here, untouched
+    var version = data.get("version", 0)
+    if version >= 1:
+        _construct_v1(data)
+    else:
+        _construct_legacy(data)  # ← move current _construct body here, untouched
 ```
 
 ### 1.3 _construct_v1 — node/edge parsing
@@ -90,73 +90,73 @@ Convert v1 dicts to the same internal `rooms[]` / `edges[]` arrays the rest of t
 
 ```gdscript
 func _construct_v1(data: Dictionary) -> void:
-	# Convert nodes dict → array with derived room_params
-	var nodes: Array = []
-	var node_dict: Dictionary = data.get("nodes", {})
-	var edge_dict: Dictionary = data.get("edges", {})
-	
-	for nid in node_dict:
-		var n: Dictionary = node_dict[nid].duplicate()
-		n["id"] = nid
-		n["room_params"] = _derive_room_params(nid, edge_dict)
-		n["safe_zone"] = n.get("safe_zone", false)   # ← preserve for game use
-		nodes.append(n)
-	
-	# Convert edges dict → array
-	var edges: Array = []
-	for eid in edge_dict:
-		var e: Dictionary = edge_dict[eid].duplicate()
-		e["id"] = eid
-		edges.append(e)
-	
-	# Feed into existing layout pipeline
-	# (from here, reuse the same _assign_grid, _paint_room, _fill_room, etc.)
-	...
+    # Convert nodes dict → array with derived room_params
+    var nodes: Array = []
+    var node_dict: Dictionary = data.get("nodes", {})
+    var edge_dict: Dictionary = data.get("edges", {})
+    
+    for nid in node_dict:
+        var n: Dictionary = node_dict[nid].duplicate()
+        n["id"] = nid
+        n["room_params"] = _derive_room_params(nid, edge_dict)
+        n["safe_zone"] = n.get("safe_zone", false)   # ← preserve for game use
+        nodes.append(n)
+    
+    # Convert edges dict → array
+    var edges: Array = []
+    for eid in edge_dict:
+        var e: Dictionary = edge_dict[eid].duplicate()
+        e["id"] = eid
+        edges.append(e)
+    
+    # Feed into existing layout pipeline
+    # (from here, reuse the same _assign_grid, _paint_room, _fill_room, etc.)
+    ...
 
-	# Store meta for GameState
-	var meta: Dictionary = data.get("meta", {})
-	var curve_obj = meta.get("target_curve", {})
-	GameState.dtc_name = str(curve_obj.get("name", ""))
-	var pts = curve_obj.get("points", [])
-	GameState.target_curve = []
-	for p in pts:
-		GameState.target_curve.append(float(p.get("y", 0)))
-	
-	var sim = data.get("simulation_results", {})
-	var sp = sim.get("shortest_path", {})
-	GameState.simulated_curve = sp.get("tension_trace", [])
-	
-	var fitness = meta.get("fitness", {})
-	GameState.dtw_distance = float(fitness.get("final", 0))
-	
-	var cc = data.get("clear_conditions", {})
-	GameState.required_keys = cc.get("required_keys", [])
+    # Store meta for GameState
+    var meta: Dictionary = data.get("meta", {})
+    var curve_obj = meta.get("target_curve", {})
+    GameState.dtc_name = str(curve_obj.get("name", ""))
+    var pts = curve_obj.get("points", [])
+    GameState.target_curve = []
+    for p in pts:
+        GameState.target_curve.append(float(p.get("y", 0)))
+    
+    var sim = data.get("simulation_results", {})
+    var sp = sim.get("shortest_path", {})
+    GameState.simulated_curve = sp.get("tension_trace", [])
+    
+    var fitness = meta.get("fitness", {})
+    GameState.dtw_distance = float(fitness.get("final", 0))
+    
+    var cc = data.get("clear_conditions", {})
+    GameState.required_keys = cc.get("required_keys", [])
 ```
 
 ### 1.4 _derive_room_params — edge→node aggregation
 
 ```gdscript
 func _derive_room_params(node_id: String, edge_dict: Dictionary) -> Dictionary:
-	var max_patrol: float = 0.0
-	var min_cover: float = 1.0
-	var max_exposure: int = 1
-	
-	for eid in edge_dict:
-		var e: Dictionary = edge_dict[eid]
-		if e.get("source", "") == node_id or e.get("target", "") == node_id:
-			max_patrol = maxf(max_patrol, float(e.get("patrol_density", 0.0)))
-			min_cover = minf(min_cover, float(e.get("cover_availability", 1.0)))
-			max_exposure = maxi(max_exposure, int(e.get("exposure_length", 1)))
-	
-	return {
-		"num_patrols": int(round(max_patrol * 4.0)),
-		"patrol_speed": max_patrol,
-		"patrol_range": max_patrol * 0.85,
-		"cover_ratio": min_cover,
-		"light_level": 1.0 - max_patrol * 0.55,
-		"resource_pickup": 0.0,
-		"alarm_increment": max_patrol * 0.15,
-	}
+    var max_patrol: float = 0.0
+    var min_cover: float = 1.0
+    var max_exposure: int = 1
+    
+    for eid in edge_dict:
+        var e: Dictionary = edge_dict[eid]
+        if e.get("source", "") == node_id or e.get("target", "") == node_id:
+            max_patrol = maxf(max_patrol, float(e.get("patrol_density", 0.0)))
+            min_cover = minf(min_cover, float(e.get("cover_availability", 1.0)))
+            max_exposure = maxi(max_exposure, int(e.get("exposure_length", 1)))
+    
+    return {
+        "num_patrols": int(round(max_patrol * 4.0)),
+        "patrol_speed": max_patrol,
+        "patrol_range": max_patrol * 0.85,
+        "cover_ratio": min_cover,
+        "light_level": 1.0 - max_patrol * 0.55,
+        "resource_pickup": 0.0,
+        "alarm_increment": max_patrol * 0.15,
+    }
 ```
 
 ---
@@ -187,9 +187,9 @@ is_sprinting = can_sprint and Input.is_action_pressed("sprint")
 
 var speed: float = WALK_SPEED
 if is_sprinting:
-	speed = SPRINT_SPEED
+    speed = SPRINT_SPEED
 elif is_hiding:
-	speed = WALK_SPEED * HIDE_MULT
+    speed = WALK_SPEED * HIDE_MULT
 ```
 
 ### 2.3 Noise generation
@@ -199,16 +199,16 @@ Player emits a noise event each physics frame while moving. Noise level depends 
 ```gdscript
 # In Player._physics_process, after move_and_slide:
 if velocity.length() > 5.0:
-	var noise_radius: float = 0.0
-	if is_sprinting:
-		noise_radius = 280.0     # large radius — guards hear from far away
-	elif is_hiding:
-		noise_radius = 0.0       # silent
-	else:
-		noise_radius = 90.0      # normal walk — short range
-	
-	if noise_radius > 0.0:
-		SoundSystem.emit_noise(global_position, noise_radius)
+    var noise_radius: float = 0.0
+    if is_sprinting:
+        noise_radius = 280.0     # large radius — guards hear from far away
+    elif is_hiding:
+        noise_radius = 0.0       # silent
+    else:
+        noise_radius = 90.0      # normal walk — short range
+    
+    if noise_radius > 0.0:
+        SoundSystem.emit_noise(global_position, noise_radius)
 ```
 
 Other noise sources (add to relevant scripts):
@@ -241,71 +241,71 @@ extends Node
 ## radius: base range in pixels. All enemies within this radius (after
 ## wall attenuation) receive a hear event.
 func emit_noise(source_pos: Vector2, radius: float) -> void:
-	for enemy in get_tree().get_nodes_in_group("enemies"):
-		if not enemy.alive:
-			continue
-		var dist: float = source_pos.distance_to(enemy.global_position)
-		
-		# Effective radius after wall check
-		var effective_radius: float = _attenuate(source_pos, enemy.global_position, radius)
-		
-		if dist <= effective_radius:
-			enemy.hear_noise(source_pos, dist / effective_radius)
+    for enemy in get_tree().get_nodes_in_group("enemies"):
+        if not enemy.alive:
+            continue
+        var dist: float = source_pos.distance_to(enemy.global_position)
+        
+        # Effective radius after wall check
+        var effective_radius: float = _attenuate(source_pos, enemy.global_position, radius)
+        
+        if dist <= effective_radius:
+            enemy.hear_noise(source_pos, dist / effective_radius)
 
 
 ## Cast a ray from source to listener. Each wall hit reduces the
 ## effective radius by a material-dependent factor.
 func _attenuate(source: Vector2, listener: Vector2, radius: float) -> float:
-	var space := get_viewport().get_world_2d().direct_space_state
-	var r: float = radius
-	
-	# Cast ray on collision layer 1 (walls/covers/doors)
-	var query := PhysicsRayQueryParameters2D.create(source, listener, 1)
-	var pos: Vector2 = source
-	
-	# Check up to 4 walls between source and listener
-	for i in range(4):
-		var hit: Dictionary = space.intersect_ray(query)
-		if hit.is_empty():
-			break
-		
-		# Determine wall material attenuation
-		var collider = hit.get("collider")
-		var factor: float = _get_wall_factor(collider)
-		r *= factor
-		
-		# Move past this wall and continue
-		var normal: Vector2 = hit["normal"]
-		pos = hit["position"] + (listener - source).normalized() * 2.0
-		query = PhysicsRayQueryParameters2D.create(pos, listener, 1)
-	
-	return r
+    var space := get_viewport().get_world_2d().direct_space_state
+    var r: float = radius
+    
+    # Cast ray on collision layer 1 (walls/covers/doors)
+    var query := PhysicsRayQueryParameters2D.create(source, listener, 1)
+    var pos: Vector2 = source
+    
+    # Check up to 4 walls between source and listener
+    for i in range(4):
+        var hit: Dictionary = space.intersect_ray(query)
+        if hit.is_empty():
+            break
+        
+        # Determine wall material attenuation
+        var collider = hit.get("collider")
+        var factor: float = _get_wall_factor(collider)
+        r *= factor
+        
+        # Move past this wall and continue
+        var normal: Vector2 = hit["normal"]
+        pos = hit["position"] + (listener - source).normalized() * 2.0
+        query = PhysicsRayQueryParameters2D.create(pos, listener, 1)
+    
+    return r
 
 
 ## Returns the sound pass-through factor for a wall/object.
 ## 0.0 = total block, 1.0 = no reduction.
 func _get_wall_factor(collider: Node) -> float:
-	if collider == null:
-		return 1.0
-	
-	# If the collider has a wall_type property (from proximity system)
-	var wt = collider.get("wall_type")
-	if wt != null:
-		match str(wt):
-			"thick":      return 0.15    # concrete: almost blocks all sound
-			"thin":       return 0.50    # drywall: moderate pass
-			"glass":      return 0.35    # glass: blocks a bit
-			"fence":      return 0.85    # chain-link: mostly passes
-			"vent_shaft": return 0.65    # vent: decent pass
-	
-	# Default walls (no wall_type set)
-	if collider.is_in_group("covers"):
-		return 0.70    # boxes/furniture: slight reduction
-	if collider.is_in_group("doors"):
-		return 0.40 if collider.get("is_locked") else 0.60
-	
-	# Solid wall
-	return 0.20
+    if collider == null:
+        return 1.0
+    
+    # If the collider has a wall_type property (from proximity system)
+    var wt = collider.get("wall_type")
+    if wt != null:
+        match str(wt):
+            "thick":      return 0.15    # concrete: almost blocks all sound
+            "thin":       return 0.50    # drywall: moderate pass
+            "glass":      return 0.35    # glass: blocks a bit
+            "fence":      return 0.85    # chain-link: mostly passes
+            "vent_shaft": return 0.65    # vent: decent pass
+    
+    # Default walls (no wall_type set)
+    if collider.is_in_group("covers"):
+        return 0.70    # boxes/furniture: slight reduction
+    if collider.is_in_group("doors"):
+        return 0.40 if collider.get("is_locked") else 0.60
+    
+    # Solid wall
+    return 0.20
 ```
 
 ### 3.2 Wall.gd — add wall_type property
@@ -345,10 +345,10 @@ const INVESTIGATE_SPEED_MULT: float = 0.7 # walks cautiously toward sound
 ## source_pos: where the sound came from (world coordinates)
 ## intensity: 0.0 (barely heard) to 1.0 (point blank)
 func hear_noise(source_pos: Vector2, intensity: float) -> void:
-	if not alive:
-		return
-	if state == State.ALERT:
-		return  # already chasing, don't downgrade to investigate
+    if not alive:
+        return
+    if state == State.ALERT:
+        return  # already chasing, don't downgrade to investigate
     
     # If already suspicious (saw player), noise makes it worse
     if state == State.SUSPICIOUS:
@@ -537,10 +537,10 @@ func _paint_room_floor(room: Dictionary) -> void:
             var ww: float = wall_rect.size.x * TILE
             var wh: float = wall_rect.size.y * TILE
             _container.add_child(Entities.make_wall(wx * TILE, wy * TILE, ww, wh))
-			# Remove these tiles from _floor_tiles (they're now walls)
-			for y in range(wy, wy + int(wall_rect.size.y)):
-				for x in range(wx, wx + int(wall_rect.size.x)):
-					_floor_tiles.erase(Vector2i(x, y))
+            # Remove these tiles from _floor_tiles (they're now walls)
+            for y in range(wy, wy + int(wall_rect.size.y)):
+                for x in range(wx, wx + int(wall_rect.size.x)):
+                    _floor_tiles.erase(Vector2i(x, y))
 ```
 
 #### 5.2.3 What NOT to do now

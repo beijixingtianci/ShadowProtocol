@@ -20,6 +20,8 @@ func _ready() -> void:
 		_tint = Color(0.98, 0.80, 0.22)
 	elif item_kind == "objective":
 		_tint = Color(0.28, 0.88, 0.85)
+	elif item_kind == "knife":
+		_tint = Color(0.82, 0.86, 0.92)
 	else:
 		_tint = Color(0.55, 0.90, 0.38)
 
@@ -55,6 +57,13 @@ func _draw() -> void:
 		CharArt.draw_keycard(self, _tint, OUTLINE)
 	elif item_kind == "objective":
 		CharArt.draw_intel(self, _tint, OUTLINE, _t * 1.6)
+	elif item_kind == "knife":
+		# 바닥에 떨어진 칼 — 비스듬한 날 + 손잡이
+		draw_set_transform(Vector2.ZERO, -0.6, Vector2.ONE)
+		draw_colored_polygon(PackedVector2Array([Vector2(10, 0), Vector2(0, -3), Vector2(-3, 0), Vector2(0, 3)]), _tint)
+		draw_polyline(PackedVector2Array([Vector2(10, 0), Vector2(0, -3), Vector2(-3, 0), Vector2(0, 3), Vector2(10, 0)]), OUTLINE, 1.2, true)
+		draw_line(Vector2(-3, 0), Vector2(-10, 0), Color(0.35, 0.25, 0.18), 3.2)
+		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 	else:
 		CharArt.draw_ampoule(self, _tint, OUTLINE)
 
@@ -73,6 +82,9 @@ func interact() -> void:
 		GameState.collect_key(key_id)
 	elif item_kind == "objective":
 		GameState.collect_objective()
+	elif item_kind == "knife":
+		GameState.kill_charges += 1
+		GameState.post_message("칼을 회수했다", Color(0.82, 0.86, 0.92))
 	else:
 		GameState.kill_charges += 1
 		GameState.post_message("암살 기회 +1", Color(0.55, 0.9, 0.3))

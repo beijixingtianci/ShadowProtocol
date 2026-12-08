@@ -44,8 +44,8 @@ const ZH := {
 	"⚡   빠른 시작": "⚡   快速开始",
 	"⚙   설  정": "⚙   设 置",
 	"✕   종료": "✕   退出",
-	"WASD 이동 · F 상호작용 · E 암살 · Shift 달리기 · Ctrl 은신":
-		"WASD 移动 · F 交互 · E 暗杀 · Shift 奔跑 · Ctrl 潜行",
+	"WASD 이동 · F 상호작용 · E 암살 · 우클릭 조준 · 좌클릭 칼 던지기 · Shift 달리기 · Ctrl 은신":
+		"WASD 移动 · F 交互 · E 暗杀 · 右键瞄准 · 左键投掷飞刀 · Shift 奔跑 · Ctrl 潜行",
 
 	# ── 생성 화면 (StartScreen) ──
 	"경험 곡선": "体验曲线",
@@ -109,8 +109,8 @@ const ZH := {
 	"사망": "死亡",
 	"사망 — 진행 %d%% 까지의 구간만 목표와 비교": "死亡 — 仅与目标曲线前 %d%% 段比较",
 	"같은 레벨 재시도   ( ESC )": "重试同一关卡   ( ESC )",
-	"WASD 이동     Shift 달리기     Ctrl 은신 (엄폐물 옆: 안 보임)     마우스 조준     F 상호작용     E 암살(배후) · F 시체 운반     M 지도     F3 소음 표시":
-		"WASD 移动     Shift 奔跑     Ctrl 潜行（掩体旁：不可见）     鼠标瞄准     F 交互     E 暗杀（背后） · F 搬运尸体     M 地图     F3 噪音显示",
+	"WASD 이동     Shift 달리기     Ctrl 은신 (엄폐물 옆: 안 보임)     F 상호작용 · 시체 운반 · 칼 회수     E 암살(배후)     우클릭 조준 · 좌클릭 칼 던지기     M 지도":
+		"WASD 移动     Shift 奔跑     Ctrl 潜行（掩体旁：不可见）     F 交互 · 搬运尸体 · 回收飞刀     E 暗杀（背后）     右键瞄准 · 左键投掷飞刀     M 地图",
 
 	# ── HUD 알림 메시지 (GameState.post_message) ──
 	"KEY %s 획득": "获得钥匙 %s",
@@ -127,6 +127,42 @@ const ZH := {
 	"시체를 운반 중에는 암살할 수 없습니다": "搬运尸体时无法暗杀",
 	"적의 뒤에서 접근하세요": "请从敌人背后接近",
 	"암살 기회 +1": "暗杀机会 +1",
+
+	# ── 실험 모드 / 체감 곡선 (SettingsPanel · SelfReport · Main) ──
+	"실험 모드 / Playtest": "实验模式 / Playtest",
+	"실험 모드": "实验模式",
+	"참가자": "参与者",
+	"기록 폴더 열기": "打开记录文件夹",
+	"※ 켜 두면 플레이가 끝날 때 방마다 체감 긴장도를 매기고, 기록이 참가자별로 저장됩니다.":
+		"※ 开启后每局结束时为每个房间评定体感紧张度，记录按参与者分别保存。",
+	"체감 긴장도 기록": "体感紧张度记录",
+	"참가자 %s · 세션 %d": "参与者 %s · 第 %d 局",
+	"지나온 방마다 그때 느낀 긴장을 0(전혀 없음)~10(매우 긴장)으로 매겨 주세요. 번호는 방에 들어간 순서입니다.":
+		"请为经过的每个房间评定当时感受到的紧张程度，0（完全不紧张）~10（非常紧张）。编号为进入房间的顺序。",
+	"막대를 위아래로 끌기: 값 정하기 · 옆으로 끌기: 이어서 칠하기 · 우클릭: 지우기": "上下拖动柱子：设定数值 · 横向拖动：连续填涂 · 右键：清除",
+	"남은 방 %d": "剩余房间 %d",
+	"모두 매겼습니다": "已全部评定",
+	"건너뛰기": "跳过",
+	"완료": "完成",
+	"자기 보고": "自我报告",
+	"입구": "入口", "출구": "出口", "보조 목표": "次要目标", "통로": "通道", "관측": "观察",
+	"고보안": "高警戒", "병목": "瓶颈", "열쇠 방": "钥匙房", "우회로": "迂回路",
+	"%d번째 방 · %s": "第 %d 个房间 · %s",
+	"막대를 가리키면 그 방이 노랗게 표시됩니다": "指向柱子时，对应房间会以黄色标出",
+	"막대를 위아래로 끌기: 값 정하기 · 옆으로 끌기: 이어서 칠하기 · 우클릭: 지우기 · 막대를 가리키면 왼쪽 지도에 그 방이 표시됩니다":
+		"上下拖动柱子：设定数值 · 横向拖动：连续填涂 · 右键：清除 · 指向柱子时左侧地图会标出该房间",
+	"정규화 보기 (0–1)": "标准化显示 (0–1)",
+	"정규화 보기 (0–1)  ✓": "标准化显示 (0–1)  ✓",
+	"정규화 — 곡선마다 최저 0 · 최고 1": "标准化 — 每条曲线最低 0 · 最高 1",
+	"정규화 DTW — 각 곡선을 0–1 로 펴서 모양만 비교": "标准化 DTW — 各曲线拉伸至 0–1，仅比较形状",
+	"DTW (자기 보고 ↔ 목표)": "DTW（自我报告 ↔ 目标）",
+	"      실험 · ": "      实验 · ",
+	"칼이 없습니다": "没有飞刀",
+	"칼을 회수했다": "已回收飞刀",
+	"칼 회수": "回收",
+	"칼 없음": "没有飞刀",
+	"투척 암살": "投掷暗杀",
+	"칼이 빗나갔다 — 경비가 잠시 멈칫한다": "飞刀未能致命 — 守卫短暂僵直",
 
 	# ── 잠금문 (Door) — %s = 키 이름 ──
 	"%s 키가 필요합니다": "需要钥匙 %s",
@@ -177,6 +213,12 @@ var master_volume: float = 0.8   # 0.0 ~ 1.0
 var bgm_volume: float = 0.8
 var sfx_volume: float = 0.8
 var music_enabled: bool = true   # BGM On/Off (BGM 버스 mute 로 구현)
+
+## 실험 모드 — 플레이가 끝나면 체감 곡선을 그리게 하고, 기록을 참가자별로 따로 남긴다
+var experiment_mode: bool = false
+var participant_id: String = "P01"
+## 참가자 기록 폴더 (저장하지 않음 — 테스트가 다른 폴더로 바꿔 쓴다)
+var playtest_dir: String = "user://playtests"
 
 ## 설정이 바뀔 때마다 발생 (UI 갱신용)
 signal settings_changed
@@ -344,6 +386,34 @@ func set_sfx_volume(v: float) -> void:
 	settings_changed.emit()
 
 
+func set_experiment_mode(b: bool) -> void:
+	experiment_mode = b
+	save_settings()
+	settings_changed.emit()
+
+
+## 참가자 ID — 파일 이름에 쓰이므로 공백·경로 문자는 _ 로, 비우면 P01
+func set_participant_id(s: String) -> void:
+	participant_id = sanitize_participant(s)
+	save_settings()
+	settings_changed.emit()
+
+
+static func sanitize_participant(s: String) -> String:
+	var out: String = ""
+	for ch in s.strip_edges():
+		out += "_" if ch in [" ", "/", "\\", ":", "*", "?", "\"", "<", ">", "|", ","] else ch
+	out = out.substr(0, 24)
+	return out if out != "" else "P01"
+
+
+## 참가자 기록 폴더의 절대 경로 (없으면 만든다)
+func playtest_dir_abs() -> String:
+	var abs_path: String = ProjectSettings.globalize_path(playtest_dir)
+	DirAccess.make_dir_recursive_absolute(abs_path)
+	return abs_path
+
+
 ## BGM 전체 On/Off. 끄면 BGM 버스를 mute 하여 모든 음악 재생 차단.
 func set_music_enabled(b: bool) -> void:
 	music_enabled = b
@@ -386,6 +456,8 @@ func save_settings() -> void:
 	cfg.set_value("audio", "bgm", bgm_volume)
 	cfg.set_value("audio", "sfx", sfx_volume)
 	cfg.set_value("audio", "music_enabled", music_enabled)
+	cfg.set_value("experiment", "enabled", experiment_mode)
+	cfg.set_value("experiment", "participant", participant_id)
 	var err: int = cfg.save(CONFIG_PATH)
 	if err != OK:
 		push_warning("[Settings] 설정 저장 실패 (code %d)" % err)
@@ -402,6 +474,8 @@ func load_settings() -> void:
 	bgm_volume = float(cfg.get_value("audio", "bgm", 0.8))
 	sfx_volume = float(cfg.get_value("audio", "sfx", 0.8))
 	music_enabled = bool(cfg.get_value("audio", "music_enabled", true))
+	experiment_mode = bool(cfg.get_value("experiment", "enabled", false))
+	participant_id = sanitize_participant(str(cfg.get_value("experiment", "participant", "P01")))
 
 
 ## 설정 파일 절대 경로 (디버그용)

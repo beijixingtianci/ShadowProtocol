@@ -19,6 +19,8 @@ var _lang_buttons: Dictionary = {}
 var _sliders: Dictionary = {}
 var _value_labels: Dictionary = {}
 var _music_toggle: Button = null
+var _exp_toggle: Button = null
+var _pid_edit: LineEdit = null
 var _overlay: Control = null
 
 ## 창이 닫힐 때 발생
@@ -136,6 +138,38 @@ func _build() -> void:
 	_music_toggle.pressed.connect(_on_music_toggled)
 	music_row.add_child(_music_toggle)
 	root.add_child(music_row)
+
+	# ── 실험 모드 (플레이테스트) ──
+	root.add_child(_sep())
+	root.add_child(_section_label("실험 모드 / Playtest"))
+	var exp_row := HBoxContainer.new()
+	exp_row.add_theme_constant_override("separation", 10)
+	root.add_child(exp_row)
+	var exp_label := _label("실험 모드", 13)
+	exp_label.custom_minimum_size = Vector2(96, 0)
+	exp_label.modulate = Color(0.78, 0.84, 0.82)
+	exp_row.add_child(exp_label)
+	_exp_toggle = _make_button("꺼짐", false)
+	_exp_toggle.custom_minimum_size = Vector2(90, 38)
+	_exp_toggle.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	_exp_toggle.pressed.connect(_on_exp_toggled)
+	exp_row.add_child(_exp_toggle)
+	var pid_label := _label("참가자", 13)
+	pid_label.modulate = Color(0.78, 0.84, 0.82)
+	pid_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	exp_row.add_child(pid_label)
+	_pid_edit = LineEdit.new()
+	_pid_edit.custom_minimum_size = Vector2(90, 0)
+	_pid_edit.max_length = 24
+	_pid_edit.text_submitted.connect(func(t: String): _commit_pid())
+	_pid_edit.focus_exited.connect(_commit_pid)
+	exp_row.add_child(_pid_edit)
+	var open_btn := _make_button("기록 폴더 열기", false)
+	open_btn.pressed.connect(func(): OS.shell_open(Settings.playtest_dir_abs()))
+	exp_row.add_child(open_btn)
+	var exp_note := _label("※ 켜 두면 플레이가 끝날 때 방마다 체감 긴장도를 매기고, 기록이 참가자별로 저장됩니다.", 10)
+	exp_note.modulate = Color(0.42, 0.48, 0.46)
+	root.add_child(exp_note)
 
 	# ── 하단 버튼 ──
 	root.add_child(_sep())
@@ -277,6 +311,9 @@ func _sync_from_settings() -> void:
 	_sliders["sfx"].value = round(Settings.sfx_volume * 100.0)
 	_refresh_language_buttons()
 	_refresh_music_toggle()
+	_refresh_exp_toggle()
+	if _pid_edit != null:
+		_pid_edit.text = Settings.participant_id
 
 
 func _refresh_language_buttons() -> void:
@@ -324,6 +361,39 @@ func _on_language_pressed(code: String) -> void:
 func _on_music_toggled() -> void:
 	Settings.set_music_enabled(not Settings.music_enabled)
 	_refresh_music_toggle()
+
+
+func _on_exp_toggled() -> void:
+	_commit_pid()
+	Settings.set_experiment_mode(not Settings.experiment_mode)
+	_refresh_exp_toggle()
+
+
+func _commit_pid() -> void:
+	if _pid_edit == null:
+		return
+	Settings.set_participant_id(_pid_edit.text)
+	_pid_edit.text = Settings.participant_id
+
+
+## 실험 모드 버튼 — 켜져 있으면 보라 테두리
+func _refresh_exp_toggle() -> void:
+	if _exp_toggle == null:
+		return
+	var on: bool = Settings.experiment_mode
+	_exp_toggle.text = Settings.tr_ko("켜짐") if on else Settings.tr_ko("꺼짐")
+	var sb: StyleBoxFlat = _exp_toggle.get_theme_stylebox("normal").duplicate()
+	if on:
+		sb.bg_color = Color(0.14, 0.10, 0.20)
+		sb.border_color = Color(0.72, 0.55, 0.95)
+		sb.set_border_width_all(2)
+	else:
+		sb.bg_color = Color(0.07, 0.08, 0.11)
+		sb.border_color = Color(1, 1, 1, 0.14)
+		sb.set_border_width_all(1)
+	_exp_toggle.add_theme_stylebox_override("normal", sb)
+	_exp_toggle.add_theme_stylebox_override("hover", sb)
+	_exp_toggle.add_theme_stylebox_override("pressed", sb)
 
 
 ## BGM 스위치 버튼 라벨/색상 갱신

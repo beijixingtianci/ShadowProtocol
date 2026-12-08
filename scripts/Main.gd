@@ -16,6 +16,7 @@ const VOID_RED := Color(0.86, 0.09, 0.06)
 ## class_name 대신 preload (전역 클래스 캐시에 의존하지 않도록)
 const PauseMenu := preload("res://scripts/PauseMenu.gd")
 const TensionTracker := preload("res://scripts/TensionTracker.gd")
+const SelfReport := preload("res://scripts/SelfReport.gd")
 
 var loader: Node2D = null
 var player: CharacterBody2D = null
@@ -33,6 +34,12 @@ var _overlay: ColorRect = null
 var _over_title: Label = null
 var _over_msg: Label = null
 var _chart: Control = null
+## 결과 그래프 "정규화 보기" — 각 곡선을 0–1 로 펴서 형태만 비교
+var _chart_norm: bool = false
+var _norm_btn: Button = null
+var _chart_head: Label = null
+## 실험 모드: 결과 화면 전에 띄우는 체감 곡선 입력 (열려 있는 동안 ESC 재시작 막음)
+var _self_report: CanvasLayer = null
 var _stats_grid: GridContainer = null
 
 var _tension_bar: ProgressBar = null
@@ -115,6 +122,8 @@ func _ready() -> void:
 			diff_txt += "   DTW %.3f" % GameState.dtw_fitness
 	else:
 		diff_txt += Settings.tr_ko("      내장 레벨")
+	if Settings.experiment_mode:
+		diff_txt += Settings.tr_ko("      실험 · ") + Settings.participant_id
 	_curve_lbl.text = diff_txt
 
 
@@ -186,6 +195,8 @@ func _unhandled_input(event: InputEvent) -> void:
 
 ## ESC: 게임 중이면 일시정지, 종료 화면이면 재시작 ("RETRY ( ESC )" 버튼과 동일)
 func _handle_esc() -> void:
+	if _self_report != null:
+		return   # 체감 곡선을 그리는 중
 	if GameState.is_playing:
 		_open_pause_menu()
 	else:
@@ -337,7 +348,7 @@ func _build_hud() -> void:
 
 	# ── 조작 안내 (우하단) ──
 	var help := _mk_label(
-		"WASD 이동     Shift 달리기     Ctrl 은신 (엄폐물 옆: 안 보임)     마우스 조준     F 상호작용     E 암살(배후) · F 시체 운반     M 지도     F3 소음 표시", 11)
+		"WASD 이동     Shift 달리기     Ctrl 은신 (엄폐물 옆: 안 보임)     F 상호작용 · 시체 운반 · 칼 회수     E 암살(배후)     우클릭 조준 · 좌클릭 칼 던지기     M 지도", 11)
 	help.modulate = Color(0.38, 0.40, 0.47)
 	help.anchor_left = 0.0
 	help.anchor_right = 1.0
@@ -401,9 +412,20 @@ func _build_hud() -> void:
 	var chart_box := VBoxContainer.new()
 	chart_box.add_theme_constant_override("separation", 4)
 	chart_panel.add_child(chart_box)
+	var chart_head_row := HBoxContainer.new()
+	chart_box.add_child(chart_head_row)
 	var chart_head := _mk_label("경험 곡선 비교", 13)
 	chart_head.modulate = Color(0.35, 0.85, 0.80)
-	chart_box.add_child(chart_head)
+	chart_head.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	chart_head_row.add_child(chart_head)
+	_chart_head = chart_head
+	_norm_btn = Button.new()
+	_norm_btn.focus_mode = Control.FOCUS_NONE
+	_norm_btn.add_theme_font_size_override("font_size", 11)
+	_norm_btn.custom_minimum_size = Vector2(150, 22)
+	_norm_btn.pressed.connect(_on_norm_toggled)
+	chart_head_row.add_child(_norm_btn)
+	_refresh_norm_btn()
 	_chart = Control.new()
 	_chart.custom_minimum_size = Vector2(0, 250)
 	_chart.draw.connect(_draw_result_chart)
@@ -488,7 +510,7 @@ func _refresh_hud() -> void:
 	else:
 		_hp_lbl.modulate = Color(0.52, 0.95, 0.62)
 
-	_kill_lbl.text = "KILL %d" % GameState.kill_charges
+	_kill_lbl.text = "KNIFE %d" % GameState.kill_charges
 	if GameState.kill_charges <= 0:
 		_kill_lbl.modulate = Color(0.62, 0.35, 0.35)
 	else:
@@ -633,6 +655,32 @@ func _on_message(text: String, color: Color) -> void:
 
 
 func _on_finished(won: bool) -> void:
+	# 실험 모드 — 계산된 곡선을 보기 전에 체감 곡선부터 받는다
+	if GameState.awaiting_self_report:
+		var types: Array = []
+		for v in GameState.visit_log:
+			types.append(str(v.get("room_type", "")))
+		var sr = SelfReport.new()
+		sr.room_types = types
+		sr.participant = Settings.participant_id
+		sr.session = GameState.session_number
+		sr.map_rooms = loader.rooms
+		sr.map_corridors = loader.corridor_records()
+		var ids: Array = []
+		for v2 in GameState.visit_log:
+			ids.append(str(v2.get("room_id", "")))
+		sr.visit_ids = ids
+		sr.submitted.connect(func(values: Array):
+			GameState.submit_self_report(values)
+			_self_report = null
+			_show_result(won))
+		_self_report = sr
+		add_child(sr)
+		return
+	_show_result(won)
+
+
+func _show_result(won: bool) -> void:
 	_overlay.visible = true
 	_overlay.modulate.a = 0.0
 	var tw := create_tween()
@@ -659,9 +707,11 @@ func _fill_stats() -> void:
 	var r: Dictionary = GameState.result
 	var ms: int = int(r.get("total_time_ms", 0))
 	var keys: Array = r.get("keys_collected", [])
-	var dp: float = float(r.get("dtw_player_vs_target", -1.0))
-	var dl: float = float(r.get("dtw_live_vs_target", -1.0))
-	var da: float = float(r.get("dtw_ai_vs_target", -1.0))
+	var sfx: String = "_norm" if _chart_norm else ""
+	var dp: float = float(r.get("dtw_player_vs_target" + sfx, -1.0))
+	var dl: float = float(r.get("dtw_live_vs_target" + sfx, -1.0))
+	var dsr = r.get("dtw_self_vs_target" + sfx, null)
+	var da: float = float(r.get("dtw_ai_vs_target" + sfx, -1.0))
 	var rows := [
 		["DTW (구조 ↔ 목표)", "%.4f" % dp if dp >= 0.0 else "-"],
 		["DTW (실시간 ↔ 목표)", "%.4f" % dl if dl >= 0.0 else "-"],
@@ -673,6 +723,8 @@ func _fill_stats() -> void:
 		["소요 시간", "%d:%02d" % [ms / 60000, (ms / 1000) % 60]],
 		["수집 키", ", ".join(keys) if not keys.is_empty() else Settings.tr_ko("없음")],
 	]
+	if dsr != null:
+		rows.insert(3, ["DTW (자기 보고 ↔ 목표)", "%.4f" % float(dsr)])
 	for row in rows:
 		var k := _mk_label(str(row[0]), 13)
 		k.modulate = Color(0.55, 0.60, 0.70)
@@ -682,7 +734,7 @@ func _fill_stats() -> void:
 		v.add_theme_font_size_override("font_size", 13)
 		v.modulate = Color(0.90, 0.92, 0.95)
 		_stats_grid.add_child(v)
-	var note := _mk_label("DTW 는 낮을수록 목표 곡선에 가깝다", 11)
+	var note := _mk_label("정규화 DTW — 각 곡선을 0–1 로 펴서 모양만 비교" if _chart_norm else "DTW 는 낮을수록 목표 곡선에 가깝다", 11)
 	note.modulate = Color(0.45, 0.50, 0.58)
 	_stats_grid.add_child(note)
 	if bool(r.get("partial", false)):
@@ -719,7 +771,9 @@ func _draw_result_chart() -> void:
 			HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color(1, 1, 1, 0.35))
 
 	# span: 곡선이 차지하는 x 구간 (0..span). 목표·AI 는 1, 플레이어는 도달 진행도
-	var to_pts := func(arr: Array, span: float = 1.0) -> PackedVector2Array:
+	# 정규화 보기면 곡선마다 최소-최대로 0–1 로 편다
+	var to_pts := func(arr_in: Array, span: float = 1.0) -> PackedVector2Array:
+		var arr: Array = TensionTracker.minmax(arr_in) if _chart_norm else arr_in
 		var pts := PackedVector2Array()
 		var n: int = arr.size()
 		for i in range(n):
@@ -756,6 +810,16 @@ func _draw_result_chart() -> void:
 	for pt2 in lv_line:
 		c.draw_circle(pt2, 2.8, col_live)
 
+	# 5) 자기 보고 — 플레이어가 그린 체감 곡선 (보라 점선)
+	var col_self := Color(0.72, 0.55, 0.95)
+	var sr = GameState.result.get("self_report", null)
+	if sr != null:
+		var sr_line: PackedVector2Array = to_pts.call(sr["trace"], p_end)
+		for i in range(0, sr_line.size() - 1):
+			c.draw_dashed_line(sr_line[i], sr_line[i + 1], col_self, 2.4, 7.0)
+		for pt3 in sr_line:
+			c.draw_circle(pt3, 3.0, col_self)
+
 	# 도중 사망: 사망 지점 세로선 + ✕, 그 뒤 구간은 어둡게
 	if partial:
 		var dx: float = plot.position.x + p_end * plot.size.x
@@ -782,12 +846,37 @@ func _draw_result_chart() -> void:
 			[col_player, Settings.tr_ko("플레이어 · 구조")],
 			[col_live, Settings.tr_ko("플레이어 · 실시간 (최고값)")],
 		]
+		if sr != null:
+			entries.append([col_self, Settings.tr_ko("자기 보고")])
 		var lx: float = plot.position.x
 		for en in entries:
 			c.draw_line(Vector2(lx, ly - 4), Vector2(lx + 22, ly - 4), en[0], 2.5, true)
 			c.draw_string(font, Vector2(lx + 28, ly), str(en[1]), HORIZONTAL_ALIGNMENT_LEFT, -1, 11,
 				Color(0.85, 0.87, 0.92))
 			lx += 28.0 + font.get_string_size(str(en[1]), HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x + 26.0
+
+
+func _on_norm_toggled() -> void:
+	_chart_norm = not _chart_norm
+	_refresh_norm_btn()
+	if _chart != null:
+		_chart.queue_redraw()
+	if _stats_grid != null and not GameState.result.is_empty():
+		_fill_stats()
+
+
+func _refresh_norm_btn() -> void:
+	if _norm_btn == null:
+		return
+	_norm_btn.text = Settings.tr_ko("정규화 보기 (0–1)  ✓") if _chart_norm else Settings.tr_ko("정규화 보기 (0–1)")
+	if _chart_head != null:
+		_chart_head.text = Settings.tr_ko("경험 곡선 비교") + ("   ·   " + Settings.tr_ko("정규화 — 곡선마다 최저 0 · 최고 1") if _chart_norm else "")
+		_chart_head.modulate = Color(1.0, 0.85, 0.4) if _chart_norm else Color(0.35, 0.85, 0.80)
+	var on: bool = _chart_norm
+	var sb := VisualKit.panel_style(Color(0.16, 0.13, 0.05) if on else Color(0.07, 0.08, 0.11),
+		Color(1.0, 0.85, 0.4) if on else Color(1, 1, 1, 0.18), 5)
+	for st in ["normal", "hover", "pressed"]:
+		_norm_btn.add_theme_stylebox_override(st, sb)
 
 
 func _on_return_to_menu() -> void:

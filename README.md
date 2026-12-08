@@ -1,7 +1,5 @@
 # Shadow Protocol — 알고리즘 연동 게임 프레임워크
 
-한국어 | [简体中文](README.zh-CN.md)
-
 Python 레벨 생성 파이프라인의 출력을 그대로 읽어 플레이 가능한 잠입 게임으로 만드는 Godot 프로젝트.
 
 ---
@@ -133,7 +131,7 @@ F5 로 실행하면 좌하단에 `곡선  double_peak   DTW 0.018` 처럼 표시
 `scripts/TensionTracker.gd` 는 `stealth_pcg/simulation/tension.py` 의 `TensionCalculator.compute()` 를
 그대로 옮긴 것이다. 플레이어가 **다른 방에 들어설 때마다** (되돌아간 방도 한 걸음) 한 번 계산한다.
 
-	T(t) = clamp( max( Σ wᵢ·dᵢ(t),  τ·T(t-1) ), 0, 1 )
+    T(t) = clamp( max( Σ wᵢ·dᵢ(t),  τ·T(t-1) ), 0, 1 )
 
 - 성분: 순찰 밀도 · 노출 · 엄폐 부족 · 소음 (지나온 간선), 방 위협, 누적 위험 (안전 구역 이후 걸음 수),
   잠금 압박 (이 방에서 나가는 잠금 간선의 키가 없음), 공유벽 너머 청각·시각 위협
@@ -144,8 +142,8 @@ F5 로 실행하면 좌하단에 `곡선  double_peak   DTW 0.018` 처럼 표시
 
 **실시간 긴장도** (게임 전용 층, HUD 상단 **TENSION** 막대에 표시)
 
-	raw = clamp( T_room + 0.25·alert_level + 0.35·guard_threat, 0, 1 )
-	guard_threat = max_경비( 상태 가중치 × (1 − 거리/480px) )   순찰 0.15 / 조사 0.35 / 의심 0.65 / 추격 1.0
+    raw = clamp( T_room + 0.25·alert_level + 0.35·guard_threat, 0, 1 )
+    guard_threat = max_경비( 상태 가중치 × (1 − 거리/480px) )   순찰 0.15 / 조사 0.35 / 의심 0.65 / 추격 1.0
 
 - 매 프레임 갱신. 오를 때는 빠르게 따라가고, 내려갈 때는 1.5초마다 0.6 배로 천천히 (τ=0.6 을 시간 축으로)
 - 방에 들어서면 최소 그 방의 구조 긴장도. 경비를 따돌리면 구조 값으로 돌아온다
@@ -185,22 +183,22 @@ DTW 는 Python 과 같이 목표 곡선을 궤적 길이만큼 샘플링한 뒤 
   "target_curve": [...],          // 목표 곡선 제어점 y
   "simulated_curve": [...],       // AI 예측 궤적
   "player_visit_log": [           // 방에 들어설 때마다 (재방문 포함)
-	{"room_id": "n_0004", "room_type": "OBJECTIVE", "entry_edge": "e_0019",
-	 "alert": 0.15, "tension": 0.62, "target_tension": 0.70,
-	 "hp": 3, "kills_left": 2, "keys_held": ["K1"],
-	 "safe_zone": false, "is_safe_zone": false, "detection_count": 2, "ms": 45200,
-	 "live_peak": 0.81, "live_mean": 0.66}
+    {"room_id": "n_0004", "room_type": "OBJECTIVE", "entry_edge": "e_0019",
+     "alert": 0.15, "tension": 0.62, "target_tension": 0.70,
+     "hp": 3, "kills_left": 2, "keys_held": ["K1"],
+     "safe_zone": false, "is_safe_zone": false, "detection_count": 2, "ms": 45200,
+     "live_peak": 0.81, "live_mean": 0.66}
   ],
   "summary": {
-	"result": "clear", "total_rooms_visited": 16, "unique_rooms": 12, "total_time_ms": 272000,
-	"partial": false, "progress_at_end": 1.0,
-	"dtw_player_vs_target": 0.0587, "dtw_live_vs_target": 0.0504, "dtw_ai_vs_target": 0.0510,
-	"player_tension_trace": [...], "player_live_peak_trace": [...], "player_live_mean_trace": [...],
-	"ai_tension_trace": [...],
-	"target_curve_name": "double_peak", "target_curve_points": [[0, 0.1], [0.25, 0.8], ...],
-	"target_sampled_for_player": [...],
-	"detection_count": 2, "kill_count": 3, "keys_collected": ["K1", "K2"], "hp_left": 2,
-	"tension_weights": {...}
+    "result": "clear", "total_rooms_visited": 16, "unique_rooms": 12, "total_time_ms": 272000,
+    "partial": false, "progress_at_end": 1.0,
+    "dtw_player_vs_target": 0.0587, "dtw_live_vs_target": 0.0504, "dtw_ai_vs_target": 0.0510,
+    "player_tension_trace": [...], "player_live_peak_trace": [...], "player_live_mean_trace": [...],
+    "ai_tension_trace": [...],
+    "target_curve_name": "double_peak", "target_curve_points": [[0, 0.1], [0.25, 0.8], ...],
+    "target_sampled_for_player": [...],
+    "detection_count": 2, "kill_count": 3, "keys_collected": ["K1", "K2"], "hp_left": 2,
+    "tension_weights": {...}
   }
 }
 ```
@@ -213,6 +211,35 @@ DTW 는 Python 과 같이 목표 곡선을 궤적 길이만큼 샘플링한 뒤 
 
 이 로그로 **"설계 의도 곡선 ↔ AI 예측 ↔ 실제 사람의 체감"** 3자 검증을 한다.
 
+### 4-3-1. 실험 모드 (플레이테스트)
+
+설정 → **실험 모드 / Playtest** 에서 켜고 참가자 ID(예: `P03`)를 적는다. 꺼져 있으면 아무것도 바뀌지 않는다.
+
+1. 판이 끝나면 (클리어든 사망이든) 결과 화면 **전에** "체감 긴장도 기록" 창이 뜬다.
+   계산된 곡선을 보기 전에 매겨야 그 곡선에 끌려가지 않는다.
+2. 지나온 방마다 막대 하나 (번호 = 들어간 순서, 아래는 방 이름). 0–10 으로 끌어서 매긴다.
+   옆으로 끌면 이어서 칠하기, 우클릭은 지우기. 전부 매겨야 **완료** 가 켜진다 (건너뛰기 가능).
+   왼쪽 **참고 지도**에 레벨과 지나온 경로가 그려지고, 막대를 가리키면 그 방이 노랗게 강조된다.
+3. 막대 i = 걸음 i — 구조·실시간 긴장도 trace 와 **보간 없이 1:1** 로 짝지어진다.
+   진행도 축으로는 x = i/(n−1)·`progress_at_end` → 생성 시 목표 곡선과 같은 축에서 비교된다.
+
+기록 (`설정 → 기록 폴더 열기`, Windows: `%APPDATA%/Godot/app_userdata/ShadowProtocol/playtests/`):
+
+- `<참가자>_s<세션>_<시각>.json` — play_log 와 같은 내용 + `experiment {participant, session}` +
+  `summary.self_report {trace, points_progress, mean}` + `dtw_self_vs_target / _live / _structural`
+- `summary.csv` — 세션당 한 줄 (엑셀에서 바로 열림)
+- `*_norm` — 두 곡선을 각자 0–1 로 최소-최대 정규화한 뒤의 DTW. 사람마다 쓰는 점수 범위가 달라
+  (최고·최저점을 잘 안 씀) 높이 대신 오르내림의 **모양**만 비교할 때 쓴다.
+  결과 화면의 **정규화 보기 (0–1)** 버튼을 누르면 그래프와 통계가 이 기준으로 바뀐다.
+
+분석:
+
+```bash
+python tools/analyze_playtests.py
+```
+
+세션별 표, 참가자별 평균, 체감 ↔ 구조 / 실시간 / 목표 곡선의 걸음 단위 피어슨 r 을 출력하고 `playtest_report.csv` 로 저장한다.
+
 ---
 
 ## 4-4. 소리 / 경비병 조사 / 방 템플릿
@@ -224,7 +251,9 @@ DTW 는 Python 과 같이 목표 곡선을 궤적 길이만큼 샘플링한 뒤 
 | 걷기 | 130 | 90 |
 | 달리기 | 235 | 280 |
 | 은신 | 49 | 0 (무음) |
-| 암살 | — | 120 |
+| 암살 (근접) | — | 120 |
+| 칼이 벽에 맞음 | — | 220 (맞은 지점에서 — 경비를 끌어들이는 용도) |
+| 칼이 경비에 맞음 | — | 0 |
 | 문 열기 / 잠금문 해제 | — | 140 / 200 (은신 중이면 0) |
 
 **SoundSystem** (autoload) — 소음 발생 지점에서 적까지 레이를 쏘고, 지나는 벽마다 재질 계수를 곱해
@@ -244,6 +273,10 @@ SUSPICIOUS 상태에서 들은 소리는 의심 게이지를 키운다. ALERT �
 ALERT → (1.5초 동안 마지막 목격 지점으로 계속 추격) → SUSPICIOUS → (마지막 목격 지점 4초 수색) →
 INVESTIGATE → (3초 둘러봄) → PATROL. 들킨 뒤 완전히 식기까지 약 8.5초.
 수색 중 다시 보이면 의심이 계속 올라 ALERT 로, 수색 중 들린 소리도 의심을 올려 가득 차면 ALERT.
+
+**칼 (= 암살 횟수)** — 시작 1자루(모든 난이도). 근접 암살이든 투척이든 칼을 쓰면 그 자리에 떨어진다
+(찌른 칼은 시체 옆, 던진 칼은 맞은 곳). F 로 회수하며, 시체 옆에서는 칼을 먼저 줍고 다음 F 로 시체를 든다.
+보너스 앰플은 칼 +1. play_log 요약에 `knife_throws` / `knife_kills` 기록.
 
 **시체 운반** — 쓰러진 경비 근처에서 F 로 들고, 다시 F 로 앞쪽에 내려놓는다.
 운반 중 속도 60% (은신과 곱해짐), 달리기·암살 불가, 걷는 소음 ×1.5, 은신해도 45px 소음.
@@ -266,7 +299,9 @@ TRANSIT/OBSERVATION/SIDE_OBJECTIVE = 열린 방. 좌표는 15×11 기준이고 �
 | WASD | 이동 |
 | 마우스 | 조준 방향 |
 | F | 상호작용 (키 획득, 목표 수집, 잠금문 해제) |
-| E | 암살 — 적의 **뒤쪽**에서만 성공, 횟수 제한 |
+| E | 근접 암살 — 적의 **뒤쪽**에서만 성공, 칼 1자루 사용 |
+| 우클릭 (누른 채) | 칼 조준 — 이동 50%, 조준선 표시 (경비 = 빨강, 벽 = 노랑 + 소리 범위) |
+| 좌클릭 (조준 중) | 칼 던지기 — 사거리 300px. 경비에 맞으면 무음 처치(추격 중인 경비는 1.2초 경직만), 벽에 맞으면 220px 소리 |
 | Shift | 달리기 (빠르지만 소음 280px) |
 | Ctrl | 은신 — 어디서나 느리고(38%) 무음, 반투명. 엄폐물 옆이면 적에게 안 보이고, 탁 트인 곳이면 보이지만 알아채는 속도가 0.6배. 은신 중 문을 열면 소리가 나지 않는다. Shift 와 함께 누르면 은신 우선 |
 | F | (쓰러진 경비 근처) 시체 들기 / 운반 중이면 내려놓기 — 문·아이템보다 우선 |
@@ -383,12 +418,30 @@ python export_for_godot.py --seed 42 --dtc late_climax --difficulty 2
 
 | 조건 | 이유 |
 |---|---|
-| `ENTRY` / `OBSERVATION` 방은 적 0명 | 시작 지점과 휴식 지점을 항상 보장 |
+| `ENTRY` / `safe_zone` 방은 적 0명 | 시작 지점과 휴식 지점을 항상 보장 (OBSERVATION 의 안전 여부는 진화가 정하는 safe_zone) |
+| 레벨 전체 경비 ≤ 10 / 16 / 18 / 20 (EASY → BRUTAL) | 너무 빽빽해지지 않게 (`GUARD_BUDGET`) |
 | 방마다 엄폐물 최소 2개 | 은신 수단이 사라지지 않게 |
 | 방당 적 최대 4명 | 회피 공간 확보 |
-| 적·엄폐물은 복도 타일과 입구 2칸 이내에 스폰 금지 | 통로가 막혀 진행 불가해지는 것 방지 |
+| 적·엄폐물은 복도 타일과 입구 2칸 이내에 스폰 금지 | 통로가 막혀 진행 불가해지는 것 방지 (복도 순찰 경비는 예외 — 아래) |
 | HP ≥ 1, 암살 ≥ 1 | |
 | 아이템은 방 중앙 고정 | 항상 접근 가능 |
+
+**경비를 고르게 퍼뜨리는 순서** — 순찰 밀도는 원래 통로(간선)의 속성이라, 복도가 가로지르는 작은 방에는
+요구된 경비를 다 놓을 자리가 없다. 그래서 상한 안에서 ① 방마다 최대 2명 → ② 그 방과 이어진 복도마다 1명
+(복도를 왕복 순찰, 잠긴 · 숨은 통로와 안전 방에 붙은 복도 제외) → ③ 방을 원래 요구 수까지 보충 → ④ 긴 복도에 둘째
+순으로 놓는다. 빈칸이 3칸 이상인 작은 방에는 보초 1명까지 허용한다.
+
+### 자동 시험 (tests/)
+
+```bash
+godot --headless --path . -s tests/test_compile.gd
+godot --headless --path . -s tests/test_levels.gd -- <레벨 JSON 폴더>
+godot --path . -s tests/test_systems.gd
+godot --path . -s tests/test_playtest.gd
+```
+
+컴파일 · 레벨×난이도(클리어 가능 · 불변 조건 · 경비 상한 · 복도 순찰 경로) · 시스템(긴장도 일치 · 속도 · 소리 · 강등 · 번역 · 720p) ·
+실험 모드(참고 지도 · 기록 · 정규화 보기). 결과와 스크린샷은 `user://_tests/`.
 
 ### 실행 시 자동 검증
 

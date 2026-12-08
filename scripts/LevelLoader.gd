@@ -55,33 +55,37 @@ const MATERIAL_WALL_TYPE := {
 ##   · 모든 방에 최소 2개의 엄폐물을 둔다 (은신 수단 보장)
 ##   · 한 방의 적은 최대 4명 (물리적 회피 공간 확보)
 ##   · 적·엄폐물은 복도 타일과 복도 입구 주변에 스폰하지 않는다 (통로 막힘 방지)
-##   · HP ≥ 1, 암살 기회 ≥ 1
+##   · HP ≥ 1, 칼 ≥ 1 (칼 수 = 암살 횟수, 던지거나 찌른 칼은 떨어져서 회수 가능)
 const DIFFICULTY := [
 	{
 		"name": "EASY",
 		"patrol_mul": 0.55, "speed_mul": 0.78, "fov_mul": 0.80,
-		"cover_bonus": 2, "hp": 4, "kills": 5, "alert_mul": 0.6,
+		"cover_bonus": 2, "hp": 4, "kills": 1, "alert_mul": 0.6,
 	},
 	{
 		"name": "NORMAL",
 		"patrol_mul": 1.00, "speed_mul": 1.00, "fov_mul": 1.00,
-		"cover_bonus": 0, "hp": 3, "kills": 3, "alert_mul": 1.0,
+		"cover_bonus": 0, "hp": 3, "kills": 1, "alert_mul": 1.0,
 	},
 	{
 		"name": "HARD",
 		"patrol_mul": 1.45, "speed_mul": 1.18, "fov_mul": 1.22,
-		"cover_bonus": -1, "hp": 2, "kills": 2, "alert_mul": 1.4,
+		"cover_bonus": -1, "hp": 2, "kills": 1, "alert_mul": 1.4,
 	},
 	{
 		"name": "BRUTAL",
 		"patrol_mul": 1.85, "speed_mul": 1.32, "fov_mul": 1.40,
-		"cover_bonus": -1, "hp": 1, "kills": 2, "alert_mul": 1.8,
+		"cover_bonus": -1, "hp": 1, "kills": 1, "alert_mul": 1.8,
 	},
 ]
 
 ## 불변 조건 상수
 const MIN_COVER_PER_ROOM: int = 2
 const MAX_ENEMY_PER_ROOM: int = 4
+## 레벨 전체 경비 상한 (EASY → BRUTAL). 이보다 많으면 너무 빽빽하다
+const GUARD_BUDGET := [10, 16, 18, 20]
+## 경비를 고르게 퍼뜨리기 위해 1차로 방마다 최대 이만큼만 놓는다 (남으면 복도 → 방 보충 순)
+const FIRST_PASS_PER_ROOM: int = 2
 const MOUTH_CLEARANCE: int = 2
 
 var rooms: Array = []
@@ -98,6 +102,11 @@ var _room_tile_sets: Dictionary = {}
 
 ## 간선별 복도 기록 [{edge, tiles, segs}]
 var _corridor_records: Array = []
+## 경비 배치: 남은 상한, 방마다 못 놓은 경비 수 (복도 순찰로 넘긴다)
+var _guards_left: int = 0
+var _room_deficit: Dictionary = {}
+var _room_fill: Dictionary = {}      ## 방 id → {free, scaled, center, spots, cap} (보충용)
+var _corr_cands: Array = []          ## 복도 순찰 후보
 
 ## 복도가 차지하는 모든 타일 (스폰 금지 구역 계산용)
 var _corridor_tiles: Dictionary = {}
@@ -465,9 +474,17 @@ func _build_level(nodes: Array, edges: Array) -> void:
 				g["show"].append(door)
 	_door_plans = door_plans
 
-	# ── 6단계: 방 내용물 ──
+	# ── 6단계: 방 내용물 → 방에 다 못 놓은 경비는 이어진 복도 순찰로 ──
+	_guards_left = int(GUARD_BUDGET[clampi(difficulty, 0, GUARD_BUDGET.size() - 1)])
+	_room_deficit.clear()
+	_room_fill.clear()
 	for room in rooms:
 		_fill_room(room)
+	# 고르게: ① 방마다 최대 2 → ② 복도마다 1 → ③ 방 보충 → ④ 긴 복도 둘째
+	_build_corridor_cands()
+	_spawn_corridor_patrols(1)
+	_top_up_rooms()
+	_spawn_corridor_patrols(2)
 
 	_build_tension_index()
 
@@ -1386,7 +1403,7 @@ func _mark_facing_wall(room: Dictionary, other: Dictionary, wall_type: String, l
 
 ## 그 방에서 적·엄폐물을 놓아도 안전한 타일 목록
 ## 복도 타일과 복도 입구 주변을 제외해 통로가 막히는 일을 방지한다
-func _safe_spawn_tiles(room: Dictionary) -> Array:
+func _safe_spawn_tiles(room: Dictionary, clearance: int = MOUTH_CLEARANCE) -> Array:
 	var tx: int = room["tx"]
 	var ty: int = room["ty"]
 
@@ -1408,7 +1425,7 @@ func _safe_spawn_tiles(room: Dictionary) -> Array:
 			# 입구에서 충분히 떨어졌는지
 			var too_close: bool = false
 			for m in mouths:
-				if absi(m.x - x) <= MOUTH_CLEARANCE and absi(m.y - y) <= MOUTH_CLEARANCE:
+				if absi(m.x - x) <= clearance and absi(m.y - y) <= clearance:
 					too_close = true
 					break
 			if too_close:
@@ -1476,6 +1493,16 @@ func _fill_room(room: Dictionary) -> void:
 	var diff: Dictionary = DIFFICULTY[difficulty]
 
 	var spots: Array = _safe_spawn_tiles(room)
+	# 복도가 가로지르는 작은 방은 입구 거리를 지키면 빈 칸이 없다 —
+	# 엄폐물만 입구 거리를 2 → 1 → 0 칸으로 줄여 고른다. 복도 칸 자체는 끝까지 제외하므로 길을 막지 않는다.
+	# (적은 아래에서 원래 후보로만 놓으므로 이런 방에는 생기지 않는다)
+	var cover_pool: Array = spots
+	for clr in [1, 0]:
+		if cover_pool.size() >= MIN_COVER_PER_ROOM * 2:
+			break
+		cover_pool = _safe_spawn_tiles(room, clr)
+	if cover_pool.is_empty():
+		cover_pool = [center]
 	if spots.is_empty():
 		spots = [center]
 
@@ -1484,11 +1511,14 @@ func _fill_room(room: Dictionary) -> void:
 	var cover_ratio: float = float(params.get("cover_ratio", 0.5))
 	var cover_count: int = int(round(cover_ratio * 4.0)) + int(diff["cover_bonus"])
 	cover_count = maxi(cover_count, MIN_COVER_PER_ROOM)
-	cover_count = mini(cover_count, maxi(spots.size() / 5, MIN_COVER_PER_ROOM))
+	cover_count = mini(cover_count, maxi(cover_pool.size() / 5, MIN_COVER_PER_ROOM))
 
-	var cover_spots: Array = _pick_spread(spots, cover_count, center, TILE * 2.4)
+	var cover_spots: Array = _pick_spread(cover_pool, cover_count, center, TILE * 2.4)
 	if cover_spots.size() < MIN_COVER_PER_ROOM:
-		cover_spots = _pick_spread(spots, MIN_COVER_PER_ROOM, center, TILE * 1.2)
+		cover_spots = _pick_spread(cover_pool, MIN_COVER_PER_ROOM, center, TILE * 1.2)
+	if cover_spots.size() < MIN_COVER_PER_ROOM:
+		# 남은 칸이 붙어 있을 때 — 엄폐물(28px)은 한 칸(32px)보다 작아 이웃 칸에 나란히 놓아도 된다
+		cover_spots = _pick_spread(cover_pool, MIN_COVER_PER_ROOM, center, TILE * 0.9)
 
 	# 템플릿 선호 위치가 있으면 그 자리를 먼저 쓰고, 모자란 만큼만 기존 방식으로 채운다
 	var tmpl: Dictionary = room.get("template", {})
@@ -1527,7 +1557,14 @@ func _fill_room(room: Dictionary) -> void:
 	elif room_type == "ENTRY" or room_type == "OBSERVATION":
 		patrol_count = 0
 	patrol_count = clampi(patrol_count, 0, MAX_ENEMY_PER_ROOM)
-	patrol_count = mini(patrol_count, maxi(free.size() / 4, 0))
+	var want_guards: int = patrol_count
+	# 방이 수용할 수 있는 경비: 빈칸 4칸당 1명, 작은 방도 실제 빈칸이 3칸 이상이면 1명 (보초)
+	var room_cap: int = maxi(free.size() / 4, 0)
+	if room_cap == 0 and spots.size() >= 3:
+		room_cap = 1
+	patrol_count = mini(patrol_count, room_cap)
+	patrol_count = mini(patrol_count, maxi(_guards_left, 0))
+	patrol_count = mini(patrol_count, FIRST_PASS_PER_ROOM)
 
 	var enemy_spots: Array = _pick_spread(free, patrol_count, center, TILE * 2.4)
 	var pref_enemy: Array = _template_spots(room, tmpl.get("enemy_zones", []), free)
@@ -1549,6 +1586,11 @@ func _fill_room(room: Dictionary) -> void:
 		e.position = pos
 		e.waypoints = _make_patrol_route(free, pos)
 		_container.add_child(e)
+	_guards_left -= enemy_spots.size()
+	if want_guards > enemy_spots.size():
+		_room_deficit[room["id"]] = want_guards - enemy_spots.size()
+		_room_fill[room["id"]] = {"free": free, "scaled": scaled, "center": center, "spots": enemy_spots.duplicate(),
+			"cap": mini(want_guards, room_cap)}
 
 	# ── 4) 아이템은 방 중앙 고정 ──
 	if room["provides"] != "":
@@ -1566,6 +1608,163 @@ func _fill_room(room: Dictionary) -> void:
 		var bonus := Entities.make_item("bonus", "")
 		bonus.position = center + Vector2(TILE * 1.6, -TILE * 1.2)
 		_container.add_child(bonus)
+
+
+# ═══════════════════════════════════════
+#  복도 순찰 — 작은 방에 다 못 놓은 경비를 그 방과 이어진 복도에
+#  순찰 밀도는 원래 통로(간선)의 속성이므로, 복도를 왕복하는 경비가 그 값을 실제로 보여 준다.
+#  안전 방(ENTRY·safe_zone)에 붙은 복도, 잠긴 · 숨은 통로는 비운다. 전체 수는 GUARD_BUDGET 이하.
+# ═══════════════════════════════════════
+
+func _build_corridor_cands() -> void:
+	_corr_cands.clear()
+	var door_tiles: Dictionary = {}
+	for plan in _door_plans:
+		for t in plan["tiles"]:
+			door_tiles[t] = true
+	for rec in _corridor_records:
+		var e: Dictionary = rec["edge"]
+		if bool(e.get("locked", false)) or str(e.get("visibility", "visible")) == "hidden":
+			continue
+		var a = room_by_id.get(str(e.get("source", "")), null)
+		var b = room_by_id.get(str(e.get("target", "")), null)
+		if a == null or b == null or _no_guard_room(a) or _no_guard_room(b):
+			continue
+		var run: Array = _corridor_run(a, b, door_tiles)
+		if run.size() < 6:
+			continue
+		_corr_cands.append({"edge": e, "a": str(a["id"]), "b": str(b["id"]), "run": run,
+			"density": float(e.get("patrol_density", 0.0)), "n": 0})
+	# 순찰 밀도가 높은 복도부터
+	_corr_cands.sort_custom(func(x, y): return float(x["density"]) > float(y["density"]))
+
+
+## 이웃 방에 못 놓은 경비가 남은 복도에 순찰을 놓는다 (복도마다 max_cap 까지, 긴 복도만 2)
+func _spawn_corridor_patrols(max_cap: int) -> void:
+	var progress: bool = true
+	while _guards_left > 0 and progress:
+		progress = false
+		for c in _corr_cands:
+			if _guards_left <= 0:
+				break
+			var cap: int = 1 if c["run"].size() < 14 else 2
+			if int(c["n"]) >= mini(cap, max_cap):
+				continue
+			var da: int = int(_room_deficit.get(c["a"], 0))
+			var db: int = int(_room_deficit.get(c["b"], 0))
+			if da <= 0 and db <= 0:
+				continue
+			if da >= db:
+				_room_deficit[c["a"]] = da - 1
+			else:
+				_room_deficit[c["b"]] = db - 1
+			_spawn_corridor_guard(c, int(c["n"]), cap)
+			c["n"] = int(c["n"]) + 1
+			_guards_left -= 1
+			progress = true
+
+
+func _no_guard_room(room: Dictionary) -> bool:
+	if str(room["type"]) == "ENTRY":
+		return true
+	if _is_v1:
+		return bool(room.get("safe_zone", false))
+	return str(room["type"]) == "OBSERVATION"
+
+
+## 두 방을 잇는 복도의 중심선 (_register_corridor 와 같은 L자) 중,
+## 방 · 문에 걸리지 않는 가장 긴 연속 구간 (양 끝 한 칸씩 여유)
+func _corridor_run(a: Dictionary, b: Dictionary, door_tiles: Dictionary) -> Array:
+	var c1 := Vector2i(a["ctx"], a["cty"])
+	var c2 := Vector2i(b["ctx"], b["cty"])
+	var mid_x: int = int((c1.x + c2.x) / 2.0)
+	var line: Array = []
+	var sx: int = 1 if mid_x >= c1.x else -1
+	for x in range(c1.x, mid_x + sx, sx):
+		line.append(Vector2i(x, c1.y))
+	var sy: int = 1 if c2.y >= c1.y else -1
+	for y in range(c1.y, c2.y + sy, sy):
+		line.append(Vector2i(mid_x, y))
+	var sx2: int = 1 if c2.x >= mid_x else -1
+	for x2 in range(mid_x, c2.x + sx2, sx2):
+		line.append(Vector2i(x2, c2.y))
+	var best: Array = []
+	var cur: Array = []
+	for t in line:
+		if not cur.is_empty() and cur[cur.size() - 1] == t:
+			continue
+		if _pure_corridor.has(t) and not door_tiles.has(t):
+			cur.append(t)
+		else:
+			if cur.size() > best.size():
+				best = cur
+			cur = []
+	if cur.size() > best.size():
+		best = cur
+	if best.size() < 3:
+		return []
+	return best.slice(1, best.size() - 1)
+
+
+## 1차에서 2명으로 묶어 둔 방을, 상한이 남는 만큼 원래 요구 수까지 채운다 (부족이 큰 방부터)
+func _top_up_rooms() -> void:
+	var ids: Array = _room_fill.keys()
+	ids.sort_custom(func(x, y): return int(_room_deficit.get(x, 0)) > int(_room_deficit.get(y, 0)))
+	var progress: bool = true
+	while _guards_left > 0 and progress:
+		progress = false
+		for rid in ids:
+			if _guards_left <= 0:
+				break
+			var info: Dictionary = _room_fill[rid]
+			if int(_room_deficit.get(rid, 0)) <= 0 or info["spots"].size() >= int(info["cap"]):
+				continue
+			var cand: Array = _spots_clear_of(info["free"], info["spots"], TILE * 2.4)
+			if cand.is_empty():
+				info["cap"] = info["spots"].size()
+				continue
+			var pos: Vector2 = _pick_spread(cand, 1, info["center"], TILE * 2.4)[0]
+			var en := Entities.make_enemy(info["scaled"])
+			en.position = pos
+			en.waypoints = _make_patrol_route(info["free"], pos)
+			_container.add_child(en)
+			info["spots"].append(pos)
+			_room_deficit[rid] = int(_room_deficit.get(rid, 0)) - 1
+			_guards_left -= 1
+			progress = true
+
+
+## 복도 구간 위 경비 하나 — 구간(둘이면 절반)을 왕복한다
+func _spawn_corridor_guard(c: Dictionary, k: int, cap: int) -> void:
+	var run: Array = c["run"]
+	var seg: Array = run
+	if cap > 1:
+		var h: int = run.size() / 2
+		seg = run.slice(0, h) if k == 0 else run.slice(h)
+	if seg.size() < 3:
+		seg = run
+	var corners: Array = [seg[0]]
+	for i in range(1, seg.size() - 1):
+		if (seg[i] - seg[i - 1]) != (seg[i + 1] - seg[i]):
+			corners.append(seg[i])
+	corners.append(seg[seg.size() - 1])
+	var wps: Array = []
+	for t in corners:
+		wps.append(Vector2((float(t.x) + 0.5) * TILE, (float(t.y) + 0.5) * TILE))
+	for i2 in range(corners.size() - 2, 0, -1):
+		wps.append(Vector2((float(corners[i2].x) + 0.5) * TILE, (float(corners[i2].y) + 0.5) * TILE))
+	var diff: Dictionary = DIFFICULTY[difficulty]
+	var dens: float = float(c["density"])
+	var params := {
+		"patrol_speed": clampf(dens * float(diff["speed_mul"]), 0.0, 1.0),
+		"patrol_range": clampf(dens * 0.85 * float(diff["fov_mul"]), 0.0, 1.0),
+		"light_level": 1.0 - dens * 0.55,
+	}
+	var mid: Vector2i = seg[seg.size() / 2]
+	var en := Entities.make_enemy(params)
+	en.position = Vector2((float(mid.x) + 0.5) * TILE, (float(mid.y) + 0.5) * TILE)
+	en.waypoints = wps
+	_container.add_child(en)
 
 
 ## 템플릿의 선호 좌표(15×11 기준 타일)를 방 크기에 맞춰 월드 좌표로 바꾸고,

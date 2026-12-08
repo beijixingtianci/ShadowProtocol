@@ -8,11 +8,12 @@ signal game_finished(won: bool)
 signal message_posted(text: String, color: Color)
 
 var player_hp: int = 3
-var kill_charges: int = 3
+## 가진 칼 수 = 암살 횟수 (근접 암살·투척 모두 칼 한 자루를 쓰고, 떨어진 칼은 F 로 회수)
+var kill_charges: int = 1
 
 ## 난이도에서 주입되는 시작 스탯
 var start_hp: int = 3
-var start_kills: int = 3
+var start_kills: int = 1
 var alert_mul: float = 1.0
 var keys_held: Array = []
 var objectives_done: int = 0
@@ -41,10 +42,17 @@ var tension = TensionTracker.new()
 
 ## 플레이 통계
 var detection_count: int = 0   ## 경비가 플레이어를 보고 SUSPICIOUS 로 올라간 횟수
-var kill_count: int = 0        ## 암살 성공 횟수 (보너스로 횟수가 늘어도 정확하도록 따로 센다)
+var kill_count: int = 0        ## 암살 성공 횟수 (근접 + 투척)
+var knife_throws: int = 0      ## 칼을 던진 횟수 (빗나감·벽 맞힘 포함)
+var knife_kills: int = 0       ## 던진 칼로 쓰러뜨린 수
 var start_ms: int = 0
 ## 종료 시 계산한 결과 (결과 화면과 play_log 가 같이 쓴다)
 var result: Dictionary = {}
+
+## 실험 모드: 체감 곡선을 받을 때까지 로그 저장을 미룬다
+var awaiting_self_report: bool = false
+var session_number: int = 0
+var _pending_won: bool = false
 
 ## HUD 표시용 곡선 이름과 DTW 적합도 (구형식: meta.dtc_name / dtw_distance,
 ## v1: meta.target_curve.name / meta.fitness.final). 없으면 -1
@@ -78,6 +86,7 @@ func reset_run() -> void:
 	kill_charges = maxi(1, start_kills)
 	keys_held.clear()
 	objectives_done = 0
+	awaiting_self_report = false
 	alert_level = 0.0
 	current_room_safe = false
 	visit_log.clear()
@@ -86,6 +95,8 @@ func reset_run() -> void:
 	tension.reset()
 	detection_count = 0
 	kill_count = 0
+	knife_throws = 0
+	knife_kills = 0
 	result = {}
 	start_ms = Time.get_ticks_msec()
 	is_playing = true
@@ -146,7 +157,7 @@ func take_damage() -> void:
 
 func use_kill_charge() -> bool:
 	if kill_charges <= 0:
-		post_message("암살 횟수 소진", Color(1, 0.4, 0.4))
+		post_message("칼이 없습니다", Color(1, 0.4, 0.4))
 		return false
 	kill_charges -= 1
 	kill_count += 1
@@ -156,6 +167,23 @@ func use_kill_charge() -> bool:
 
 func visit_room(room_id: String) -> void:
 	visited_rooms[room_id] = true
+
+
+## 칼 던지기 — 칼 한 자루를 쓴다 (맞히든 못 맞히든). 없으면 false
+func use_knife() -> bool:
+	if kill_charges <= 0:
+		post_message("칼이 없습니다", Color(1, 0.4, 0.4))
+		return false
+	kill_charges -= 1
+	knife_throws += 1
+	return true
+
+
+## 던진 칼이 경비를 쓰러뜨렸을 때 (Knife.gd)
+func register_knife_kill() -> void:
+	kill_count += 1
+	knife_kills += 1
+	post_message("투척 암살", Color(1, 0.45, 0.45))
 
 
 ## 매 프레임 — 현재 방 정보만 갱신한다 (기록은 record_room_entry)
@@ -264,6 +292,10 @@ func _compute_result(won: bool) -> Dictionary:
 		"dtw_player_vs_target": snappedf(TensionTracker.fitness_vs_target_prefix(player_trace, target_points, p_end), 0.0001),
 		"dtw_live_vs_target": snappedf(TensionTracker.fitness_vs_target_prefix(live_peak, target_points, p_end), 0.0001),
 		"dtw_ai_vs_target": snappedf(TensionTracker.fitness_vs_target(simulated_curve, target_points), 0.0001),
+		# 정규화(각 곡선 0–1) 후의 형태 비교
+		"dtw_player_vs_target_norm": snappedf(TensionTracker.fitness_vs_target_prefix_shape(player_trace, target_points, p_end), 0.0001),
+		"dtw_live_vs_target_norm": snappedf(TensionTracker.fitness_vs_target_prefix_shape(live_peak, target_points, p_end), 0.0001),
+		"dtw_ai_vs_target_norm": snappedf(TensionTracker.fitness_vs_target_prefix_shape(simulated_curve, target_points, 1.0), 0.0001),
 		"player_tension_trace": player_trace,
 		"player_live_peak_trace": live_peak,
 		"player_live_mean_trace": live_mean,
@@ -273,10 +305,120 @@ func _compute_result(won: bool) -> Dictionary:
 		"target_sampled_for_player": TensionTracker.curve_sample_range(target_points, maxi(player_trace.size(), 1), p_end),
 		"detection_count": detection_count,
 		"kill_count": kill_count,
+		"knife_throws": knife_throws,
+		"knife_kills": knife_kills,
 		"keys_collected": keys,
 		"hp_left": player_hp,
 		"tension_weights": tension.weights,
 	}
+
+
+# ═══════════════════════════════════════
+#  실험 모드 — 체감 곡선(자기 보고) + 참가자별 기록
+# ═══════════════════════════════════════
+
+## 방마다 매긴 체감 긴장도를 받아 결과에 붙이고 로그를 남긴다. 비어 있으면 건너뛴 것.
+## values[i] 는 걸음 i (= tension_trace[i]) 에 대한 값 — 보간 없이 그대로 짝지어 비교한다.
+## 진행도 축: 걸음 i 는 생성 시 목표 곡선의 x = i/(n-1)·p_end (도중 사망이면 p_end < 1).
+func submit_self_report(values: Array) -> void:
+	if not awaiting_self_report:
+		return
+	awaiting_self_report = false
+	var p_end: float = float(result.get("progress_at_end", 1.0))
+	if not values.is_empty():
+		var trace: Array = []
+		var mapped: Array = []
+		var n: int = values.size()
+		for i in range(n):
+			var v: float = snappedf(clampf(float(values[i]), 0.0, 1.0), 0.0001)
+			trace.append(v)
+			var x: float = float(i) / float(n - 1) * p_end if n > 1 else 0.0
+			mapped.append([snappedf(x, 0.0001), v])
+		var mean: float = 0.0
+		for v2 in trace:
+			mean += v2
+		result["self_report"] = {"trace": trace, "points_progress": mapped, "scale": "0-10 per step",
+			"mean": snappedf(mean / float(n), 0.0001)}
+		result["dtw_self_vs_target"] = snappedf(TensionTracker.fitness_vs_target_prefix(trace, target_points, p_end), 0.0001)
+		result["dtw_self_vs_live"] = snappedf(TensionTracker.normalised_dtw(trace, tension.live_peak_trace), 0.0001)
+		result["dtw_self_vs_structural"] = snappedf(TensionTracker.normalised_dtw(trace, tension.tension_trace), 0.0001)
+		result["dtw_self_vs_target_norm"] = snappedf(TensionTracker.fitness_vs_target_prefix_shape(trace, target_points, p_end), 0.0001)
+		result["dtw_self_vs_live_norm"] = snappedf(TensionTracker.normalised_dtw_shape(trace, tension.live_peak_trace), 0.0001)
+		result["dtw_self_vs_structural_norm"] = snappedf(TensionTracker.normalised_dtw_shape(trace, tension.tension_trace), 0.0001)
+	else:
+		result["self_report"] = null
+	_write_log(_pending_won)
+	_write_playtest_record()
+
+
+## 이 참가자의 다음 세션 번호 (이미 있는 기록 파일 수 + 1)
+func _next_session(pid: String) -> int:
+	var dir := DirAccess.open(Settings.playtest_dir_abs())
+	var count: int = 0
+	if dir != null:
+		for f in dir.get_files():
+			if f.begins_with(pid + "_s") and f.ends_with(".json"):
+				count += 1
+	return count + 1
+
+
+const CSV_COLUMNS := ["participant", "session", "datetime", "curve", "seed", "difficulty", "result",
+	"progress_at_end", "steps", "unique_rooms", "time_s", "kills", "knife_kills", "detections", "hp_left",
+	"dtw_struct_target", "dtw_live_target", "dtw_ai_target", "dtw_self_target", "dtw_self_live",
+	"dtw_self_struct", "dtw_self_target_norm", "dtw_self_live_norm", "dtw_self_struct_norm", "self_mean", "file"]
+
+
+## user://playtests/<참가자>_s<세션>_<시각>.json  +  summary.csv 한 줄
+func _write_playtest_record() -> void:
+	var pid: String = Settings.participant_id
+	var stamp: String = Time.get_datetime_string_from_system().replace(":", "").replace("-", "").replace("T", "-")
+	var fname: String = "%s_s%02d_%s.json" % [pid, session_number, stamp]
+	var dir_abs: String = Settings.playtest_dir_abs()
+	var payload: Dictionary = _log_payload(_pending_won)
+	var f := FileAccess.open(dir_abs.path_join(fname), FileAccess.WRITE)
+	if f != null:
+		f.store_string(JSON.stringify(payload, "  "))
+		f.close()
+
+	var sr = result.get("self_report", null)
+	var row := {
+		"participant": pid, "session": session_number, "datetime": Time.get_datetime_string_from_system(),
+		"curve": dtc_name, "seed": meta.get("generation_seed", ""), "difficulty": difficulty_override,
+		"result": result.get("result", ""), "progress_at_end": result.get("progress_at_end", ""),
+		"steps": result.get("total_rooms_visited", ""), "unique_rooms": result.get("unique_rooms", ""),
+		"time_s": snappedf(float(result.get("total_time_ms", 0)) / 1000.0, 0.1),
+		"kills": result.get("kill_count", ""), "knife_kills": result.get("knife_kills", ""),
+		"detections": result.get("detection_count", ""), "hp_left": result.get("hp_left", ""),
+		"dtw_struct_target": result.get("dtw_player_vs_target", ""), "dtw_live_target": result.get("dtw_live_vs_target", ""),
+		"dtw_ai_target": result.get("dtw_ai_vs_target", ""), "dtw_self_target": result.get("dtw_self_vs_target", ""),
+		"dtw_self_live": result.get("dtw_self_vs_live", ""), "dtw_self_struct": result.get("dtw_self_vs_structural", ""),
+		"dtw_self_target_norm": result.get("dtw_self_vs_target_norm", ""), "dtw_self_live_norm": result.get("dtw_self_vs_live_norm", ""),
+		"dtw_self_struct_norm": result.get("dtw_self_vs_structural_norm", ""),
+		"self_mean": (sr["mean"] if sr != null else ""), "file": fname,
+	}
+	var csv_path: String = dir_abs.path_join("summary.csv")
+	# 열 구성이 바뀐 옛 summary.csv 는 이름을 바꿔 보관하고 새로 시작한다 (한 파일에 열 수가 섞이지 않게)
+	if FileAccess.file_exists(csv_path):
+		var head: String = FileAccess.get_file_as_string(csv_path).split("
+")[0].strip_edges().trim_prefix("﻿")
+		if head != ",".join(CSV_COLUMNS):
+			var old_name: String = "summary_old_%s.csv" % Time.get_datetime_string_from_system().replace(":", "").replace("-", "").replace("T", "-")
+			DirAccess.rename_absolute(csv_path, dir_abs.path_join(old_name))
+	var is_new: bool = not FileAccess.file_exists(csv_path)
+	var c := FileAccess.open(csv_path, FileAccess.READ_WRITE if not is_new else FileAccess.WRITE)
+	if c == null:
+		return
+	if is_new:
+		c.store_buffer(PackedByteArray([0xEF, 0xBB, 0xBF]))   # 엑셀이 한글을 깨뜨리지 않게
+		c.store_line(",".join(CSV_COLUMNS))
+	else:
+		c.seek_end()
+	var cells: PackedStringArray = []
+	for col in CSV_COLUMNS:
+		cells.append(str(row[col]).replace(",", ";"))
+	c.store_line(",".join(cells))
+	c.close()
+	print("[ShadowProtocol] 실험 기록 저장: ", dir_abs.path_join(fname))
 
 
 ## 안전 구역에 들어설 때마다 호출 — 경보 초기화
@@ -290,7 +432,13 @@ func finish(won: bool) -> void:
 		return
 	is_playing = false
 	result = _compute_result(won)
-	_write_log(won)
+	if Settings.experiment_mode:
+		# 결과 화면 전에 체감 곡선을 받는다 — 로그는 그 뒤 submit_self_report 에서
+		awaiting_self_report = true
+		_pending_won = won
+		session_number = _next_session(Settings.participant_id)
+	else:
+		_write_log(won)
 	game_finished.emit(won)
 
 
@@ -300,6 +448,15 @@ func post_message(text: String, color: Color = Color.WHITE) -> void:
 
 
 func _write_log(won: bool) -> void:
+	var payload: Dictionary = _log_payload(won)
+	var f := FileAccess.open("user://play_log.json", FileAccess.WRITE)
+	if f != null:
+		f.store_string(JSON.stringify(payload, "  "))
+		f.close()
+		print("[ShadowProtocol] 플레이 로그 저장: ", ProjectSettings.globalize_path("user://play_log.json"))
+
+
+func _log_payload(won: bool) -> Dictionary:
 	var payload := {
 		"won": won,
 		"meta": meta,
@@ -311,8 +468,6 @@ func _write_log(won: bool) -> void:
 		"player_visit_log": visit_log,
 		"summary": result,
 	}
-	var f := FileAccess.open("user://play_log.json", FileAccess.WRITE)
-	if f != null:
-		f.store_string(JSON.stringify(payload, "  "))
-		f.close()
-		print("[ShadowProtocol] 플레이 로그 저장: ", ProjectSettings.globalize_path("user://play_log.json"))
+	if Settings.experiment_mode:
+		payload["experiment"] = {"participant": Settings.participant_id, "session": session_number}
+	return payload

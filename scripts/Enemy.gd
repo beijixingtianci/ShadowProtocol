@@ -55,6 +55,9 @@ var _sus_searching: bool = false
 const SUS_SEARCH_DURATION: float = 4.0   # 마지막 목격 지점 수색 시간
 const ALERT_GRACE: float = 1.5           # 놓친 뒤 계속 추격하는 시간
 
+## 던진 칼에 맞아 경직된 남은 시간(초)
+var _stun: float = 0.0
+
 var _investigate_target: Vector2 = Vector2.ZERO
 var _investigate_timer: float = 0.0
 var _investigate_arrived: bool = false
@@ -94,6 +97,15 @@ func _physics_process(delta: float) -> void:
 		return
 	if not GameState.is_playing:
 		velocity = Vector2.ZERO
+		return
+
+	# 던진 칼에 맞아 경직 중 — 제자리에 멈춘다
+	if _stun > 0.0:
+		_stun -= delta
+		velocity = Vector2.ZERO
+		move_and_slide()
+		_refresh_visuals(delta)
+		queue_redraw()
 		return
 
 	if _player == null or not is_instance_valid(_player):
@@ -557,6 +569,17 @@ func _tick_alert(delta: float, sees: bool) -> void:
 		suspicion = 0.85
 		_look_base = facing
 		GameState.raise_alert(-0.05)
+
+
+## 던진 칼 판정용 — 추격 중인 경비는 칼 한 번으로 쓰러뜨릴 수 없다
+func is_alerted() -> bool:
+	return state == State.ALERT
+
+
+## 칼에 맞았지만 쓰러지지 않음 — 잠깐 멈칫한다
+func stagger(sec: float) -> void:
+	_stun = maxf(_stun, sec)
+	velocity = Vector2.ZERO
 
 
 func die() -> void:

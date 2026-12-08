@@ -346,6 +346,34 @@ static func curve_sample_range(points: Array, n: int, p_end: float) -> Array:
 	return out
 
 
+## 최소-최대 정규화 — 곡선을 0–1 로 편다 (값이 모두 같으면 0.5)
+## 사람마다 쓰는 점수 범위가 달라서(극단 응답 회피) 형태만 비교할 때 쓴다.
+static func minmax(arr: Array) -> Array:
+	var out: Array = []
+	if arr.is_empty():
+		return out
+	var lo: float = INF
+	var hi: float = -INF
+	for v in arr:
+		lo = minf(lo, float(v))
+		hi = maxf(hi, float(v))
+	for v2 in arr:
+		out.append(0.5 if hi - lo < 0.000001 else (float(v2) - lo) / (hi - lo))
+	return out
+
+
+## 두 곡선을 각자 0–1 로 정규화한 뒤의 DTW — 높이는 무시하고 오르내림의 모양만 비교
+static func normalised_dtw_shape(a: Array, b: Array) -> float:
+	return normalised_dtw(minmax(a), minmax(b))
+
+
+## 목표 곡선의 [0, p_end] 구간과 형태 비교
+static func fitness_vs_target_prefix_shape(trace: Array, points: Array, p_end: float) -> float:
+	if trace.is_empty() or points.is_empty():
+		return -1.0
+	return normalised_dtw_shape(trace, curve_sample_range(points, trace.size(), clampf(p_end, 0.0, 1.0)))
+
+
 ## 도중에 죽은 경우: 목표 곡선도 그 진행도(p_end)까지만 잘라 비교한다
 static func fitness_vs_target_prefix(trace: Array, points: Array, p_end: float) -> float:
 	if trace.is_empty() or points.is_empty():
